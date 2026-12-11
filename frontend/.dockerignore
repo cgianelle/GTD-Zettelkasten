@@ -1,0 +1,15 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+.env
+.env.*
+npm-debug.log*
+*.log
+.vscode/
+.idea/
+.DS_Store
+.git
+.gitignore
+.dockerignore
+Dockerfile
