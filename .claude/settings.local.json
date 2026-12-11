@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 -c \"from passlib.context import CryptContext; ctx = CryptContext\\(schemes=[''bcrypt'']\\); print\\(ctx.hash\\(''admin''\\)\\)\")",
+      "Bash(docker exec:*)"
+    ]
+  }
+}

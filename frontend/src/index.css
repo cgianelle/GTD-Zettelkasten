@@ -1,0 +1,72 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Light mode (default) ───────────────────────────────────────────────── */
+:root {
+  --gray-950: #f9fafb;   /* lightest surface  ← was #030712 in dark */
+  --gray-900: #f3f4f6;   /* sidebar / topbar  ← was #111827 */
+  --gray-800: #e5e7eb;   /* inputs / hover    ← was #1f2937 */
+  --gray-700: #d1d5db;   /* borders           ← was #374151 */
+  --gray-600: #9ca3af;   /* subtle borders    ← was #4b5563 */
+  --gray-500: #6b7280;   /* placeholder text  (stays mid-gray) */
+  --gray-400: #4b5563;   /* secondary text    ← was #9ca3af */
+  --gray-300: #374151;   /* tertiary text     ← was #d1d5db */
+  --gray-200: #1f2937;   /* strong text       ← was #e5e7eb */
+  --gray-100: #111827;   /* primary text      ← was #f3f4f6 */
+}
+
+/* ── Dark mode ──────────────────────────────────────────────────────────── */
+.dark {
+  --gray-950: #030712;
+  --gray-900: #111827;
+  --gray-800: #1f2937;
+  --gray-700: #374151;
+  --gray-600: #4b5563;
+  --gray-500: #6b7280;
+  --gray-400: #9ca3af;
+  --gray-300: #d1d5db;
+  --gray-200: #e5e7eb;
+  --gray-100: #f3f4f6;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+  }
+  #root {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  body {
+    @apply bg-gray-950 text-gray-100 font-sans antialiased;
+  }
+}
+
+@layer components {
+  .input {
+    @apply bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-100
+           placeholder-gray-500 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30;
+  }
+  .btn-primary {
+    @apply px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed
+           text-white text-sm font-medium rounded-lg transition-colors;
+  }
+  .btn-secondary {
+    @apply px-4 py-2 bg-gray-700 hover:bg-gray-600 text-gray-200 text-sm font-medium rounded-lg transition-colors;
+  }
+  .btn-ghost {
+    @apply px-3 py-1.5 text-gray-400 hover:text-gray-100 hover:bg-gray-800 text-sm rounded-lg transition-colors;
+  }
+  .card {
+    @apply bg-gray-900 border border-gray-800 rounded-xl p-4;
+  }
+}
+
+/* React Flow overrides */
+.react-flow__node {
+  font-size: 12px;
+}

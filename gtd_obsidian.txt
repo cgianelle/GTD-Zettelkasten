@@ -1,0 +1,70 @@
+# Description
+
+I am follower of Getting Things Done, David Allen's productivity process. Although I've digitized it and have a Google Sheet that manages the flow. I've recently started using openclaw (https://openclaw.ai/) to be my personal assisitant, particalary around managing my GTD. Because of work restrictions, I am not able to give openclaw access to my google drive and hence the google sheet. So we (openclaw and I) came up with another system that involves markdown files in a directory that openclaw has access to: INBOX.md, PROJECTS.md, AGENDAS.md, NEXT-ACTIONS.md, SOMEDAY.md, and WAITING-FOR.md. This is also split into personal and work related. The openclaw agent built a dashboard that I am able to look at (simple HTML), and any time I need any changes or additions, I just tell the agent and they carry our the commands.
+
+However, this is expensive, $ wise. This workflow costs me around $10/day in Claude Sonnet API costs. Also, our structure is missing something, as I would like to see the connections between actions and project and agenda items. Also, it doesn't have a way of adding notes to the items, like the cells in the google sheet has (as there are specific columns to add notes)
+
+I am also a huge fan of the zettelkasten method (https://zettelkasten.de/overview/).
+
+What I would like to do is build a platform that combines the GTD setup I have with the zettelkasten method so that I can see linkages between all of my work items and notes, but track my projects and any open loops that they have (action items, agenda topics for discussion, blockers, notes, etc).
+
+And I want openclaw to be able to use this system - basically have CRUD operations, while I can manage the items myself through a web UI. So kinda of a mashup of a Monday board with Obsidian, but with an AI assistant that can be directed 
+
+I want to be able to see the current items that are inflight, but also I want to be able to retain past items in a history, so that I can review things previously done or be able to resurrect those items if needed.
+
+In the zettelkasten method, everything has an ID. Right now in my openclaw GTD, only the projects do.
+
+What I am currently envisioning is the following:
+- Top level, what everything connects to, are either projects or working groups (people working together on a common cause).
+- Project and working groups have:
+  - ID (must have - alpha-numerical like #p001)
+  - Objective (must have - string/text - description of project or group)
+  - Links (optional - lists of urls)
+  - Target Date (optional - date of completion)
+  - status (must have - string - planning/in-progress/blocked/paused/completed/abandoned)
+  - priority (1-10 with 10 being the most critical)
+  - open loops
+  - notes [list of note objects]
+  - RACI
+  	- Responsible/Accountable (optional - string - list of names of people)
+  	- Consulted/Informed (optional - string - list of names of people)
+- Open Loops
+  - Next Actions
+  	- ID (must have - alpha-numerical like #p001)
+  	- project/working group id (must have - alpha-numerical like #p001)
+  	- description (must have - text)
+  	- notes (optional - list)
+  	- delegates (must have - list of names responsible)
+  	- deadline (optional - date)
+  - Waiting For
+  	- ID (must have - alpha-numerical like #p001)
+  	- project/working group id (must have - alpha-numerical like #p001)
+  	- who (must have - list of names of people)
+  	- description (must have - text of what it is we are waiting for)
+  	- notes (optional - list)
+  - Notes
+  	- ID (must have - alpha-numerical like #p001)
+  	- reference id (must have - alpha-numerical like #p001 - list or project or working group ids)
+  	- links to other notes (list of note ids)
+  	- date (must have - date)
+  	- details (must have - text)
+ - Maybe/Someday
+  - ID (must have - alpha-numerical like #p001)
+  - Objective (must have - string/text - description of project or group)
+  - Links (optional - lists of urls)
+  - open loops
+  - notes
+- Inbox
+  - ID (must have - alpha-numerical like #p001)
+  - notes
+
+The inbox is the inbox concept from GTD. Items in the inbox can be moved to become Projects/Working Groups, Action Items, Waiting For, or Maybe Someday. They can also be completed/removed.
+items that are Next Actions and Waiting For, can be completed, or removed.
+
+This needs to be containerized with support for Docker and Docker Compose.
+
+
+
+
+
+
