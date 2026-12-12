@@ -1,18 +1,22 @@
-from contextlib import asynccontextmanager
+import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.config import settings
-from app.database import AsyncSessionLocal
-from app.models.user import User
-from app.services.auth import hash_password
+from app.dependencies import DbSession
 from app.routers import (
+    admin,
     agenda,
+    auth,
     graph,
+    heatmap,
     import_router,
     inbox,
+    issues,
     next_actions,
     notes,
     projects,
@@ -21,85 +25,60 @@ from app.routers import (
     summary,
     waiting_for,
 )
-from app.routers.auth import router as auth_router
-from app.routers.admin import router as admin_router
-from app.routers.issues import router as issues_router
-from app.routers.heatmap import router as heatmap_router
 
+logging.basicConfig(level=logging.DEBUG if settings.debug else logging.INFO)
+logger = logging.getLogger("app")
 
-async def _seed_users() -> None:
-    """Ensure the three bootstrap users exist. Idempotent — safe to run on every startup."""
-    seed_specs = [
-        {"username": "admin", "is_admin": True},
-        {"username": "chris_personal", "is_admin": False},
-        {"username": "chris_work", "is_admin": False},
-    ]
-    async with AsyncSessionLocal() as db:
-        for spec in seed_specs:
-            result = await db.execute(select(User).where(User.username == spec["username"]))
-            if result.scalar_one_or_none() is None:
-                db.add(User(
-                    username=spec["username"],
-                    hashed_password=hash_password("admin"),
-                    is_admin=spec["is_admin"],
-                    is_active=True,
-                    must_change_password=True,
-                ))
-        await db.commit()
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    await _seed_users()
-    yield
-
+API_PREFIX = "/api/v1"
 
 app = FastAPI(
     title="GTD + Zettelkasten",
     description="Personal productivity platform combining GTD with zettelkasten",
     version="1.0.0",
-    docs_url="/api/docs",
-    redoc_url="/api/redoc",
-    openapi_url="/api/openapi.json",
-    lifespan=lifespan,
+    docs_url="/api/docs" if settings.docs_enabled else None,
+    redoc_url="/api/redoc" if settings.docs_enabled else None,
+    openapi_url="/api/openapi.json" if settings.docs_enabled else None,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"] if settings.debug else ["http://localhost", "http://localhost:80"],
-    allow_credentials=True,
+    allow_origins=["*"] if settings.debug else settings.cors_origin_list,
+    allow_credentials=not settings.debug,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-API_PREFIX = "/api/v1"
+for module in (
+    auth,
+    admin,
+    projects,
+    agenda,
+    next_actions,
+    waiting_for,
+    notes,
+    someday,
+    inbox,
+    graph,
+    summary,
+    search,
+    import_router,
+    issues,
+    heatmap,
+):
+    app.include_router(module.router, prefix=API_PREFIX)
 
-app.include_router(auth_router, prefix=API_PREFIX)
-app.include_router(admin_router, prefix=API_PREFIX)
-app.include_router(projects.router, prefix=API_PREFIX)
-app.include_router(agenda.router, prefix=API_PREFIX)
-app.include_router(next_actions.router, prefix=API_PREFIX)
-app.include_router(waiting_for.router, prefix=API_PREFIX)
-app.include_router(notes.router, prefix=API_PREFIX)
-app.include_router(someday.router, prefix=API_PREFIX)
-app.include_router(inbox.router, prefix=API_PREFIX)
-app.include_router(graph.router, prefix=API_PREFIX)
-app.include_router(summary.router, prefix=API_PREFIX)
-app.include_router(search.router, prefix=API_PREFIX)
-app.include_router(import_router.router, prefix=API_PREFIX)
-app.include_router(issues_router, prefix=API_PREFIX)
-app.include_router(heatmap_router, prefix=API_PREFIX)
+
+@app.exception_handler(IntegrityError)
+async def integrity_error_handler(request: Request, exc: IntegrityError) -> JSONResponse:
+    logger.warning("Integrity error on %s %s: %s", request.method, request.url.path, exc.orig)
+    return JSONResponse(status_code=409, content={"detail": "The request conflicts with existing data"})
 
 
-@app.get("/api/v1/health", tags=["health"])
-async def health():
-    from sqlalchemy import text
-
+@app.get(f"{API_PREFIX}/health", tags=["health"])
+async def health(db: DbSession):
     try:
-        async with AsyncSessionLocal() as session:
-            await session.execute(text("SELECT 1"))
-        db_status = "connected"
-    except Exception as e:
-        db_status = f"error: {e}"
-
-    return {"status": "ok", "db": db_status}
+        await db.execute(text("SELECT 1"))
+    except (SQLAlchemyError, OSError, TimeoutError):
+        logger.exception("Health check: database unreachable")
+        return JSONResponse(status_code=503, content={"status": "unavailable", "db": "unavailable"})
+    return {"status": "ok", "db": "connected"}

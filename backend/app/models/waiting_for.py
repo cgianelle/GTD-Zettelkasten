@@ -1,7 +1,8 @@
 from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import ARRAY, Date, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Date, DateTime, ForeignKey, func, Index, Integer, String, Text
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -9,6 +10,11 @@ from app.database import Base
 
 class WaitingFor(Base):
     __tablename__ = "waiting_for"
+    __table_args__ = (
+        Index("idx_waiting_for_owner_id", "owner_id"),
+        Index("idx_wf_status", "status"),
+        Index("ix_waiting_for_tags", "tags", postgresql_using="gin"),
+    )
 
     id: Mapped[str] = mapped_column(String(16), primary_key=True)
     project_ids: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, default=list)

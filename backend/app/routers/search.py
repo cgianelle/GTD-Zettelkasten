@@ -1,82 +1,68 @@
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
-from sqlalchemy import or_, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import or_
 
-from app.dependencies import get_current_active_user, get_db
+from app.dependencies import CurrentUser, DbSession, get_current_active_user
+from app.enums import ActionStatus, InboxStatus, SomedayStatus, WaitingForStatus
 from app.models.agenda import Agenda
 from app.models.inbox import Inbox
 from app.models.next_action import NextAction
 from app.models.note import Note
 from app.models.project import Project
 from app.models.someday import Someday
-from app.models.user import User
 from app.models.waiting_for import WaitingFor
+from app.schemas.search import SearchResult
+from app.services.query_filters import escape_like, owned_by
 
 router = APIRouter(prefix="/search", tags=["search"], dependencies=[Depends(get_current_active_user)])
 
+LIKE_ESCAPE = "\\"
+NOTE_TITLE_MAX = 80
 
-class SearchResult(BaseModel):
-    id: str
-    entity_type: str
-    title: str
-    status: str
+
+def _matching(user, model, pattern: str, *columns):
+    """Owner-scoped query for rows where any of ``columns`` contains ``pattern`` (case-insensitive)."""
+    return owned_by(model, user).where(or_(*(c.ilike(pattern, escape=LIKE_ESCAPE) for c in columns)))
 
 
 @router.get("", response_model=list[SearchResult])
-async def search(
-    q: str,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    pattern = f"%{q}%"
+async def search(q: str, db: DbSession, current_user: CurrentUser):
+    pattern = f"%{escape_like(q)}%"
     results: list[SearchResult] = []
 
-    def base_q(model, *text_filters):
-        return select(model).where(model.owner_id == current_user.id).where(or_(*text_filters))
+    async def collect(query, entity_type, title, status):
+        for row in (await db.execute(query)).scalars():
+            kind = entity_type(row) if callable(entity_type) else entity_type
+            results.append(SearchResult(id=row.id, entity_type=kind, title=title(row), status=status(row)))
 
-    # Projects
-    for p in (await db.execute(
-        base_q(Project, Project.objective.ilike(pattern), Project.id.ilike(pattern), Project.name.ilike(pattern))
-        .where(Project.archived_at.is_(None))
-    )).scalars():
-        results.append(SearchResult(id=p.id, entity_type=p.item_type, title=p.objective, status=p.status))
-
-    # Next actions
-    for a in (await db.execute(
-        base_q(NextAction, NextAction.description.ilike(pattern)).where(NextAction.status == "open")
-    )).scalars():
-        results.append(SearchResult(id=a.id, entity_type="action", title=a.description, status=a.status))
-
-    # Waiting for
-    for w in (await db.execute(
-        base_q(WaitingFor, WaitingFor.description.ilike(pattern)).where(WaitingFor.status == "open")
-    )).scalars():
-        results.append(SearchResult(id=w.id, entity_type="waiting_for", title=w.description, status=w.status))
-
-    # Notes
-    for n in (await db.execute(base_q(Note, Note.details.ilike(pattern)))).scalars():
-        results.append(SearchResult(id=n.id, entity_type="note", title=n.details[:80], status="active"))
-
-    # Someday
-    for s in (await db.execute(
-        base_q(Someday, Someday.objective.ilike(pattern)).where(Someday.status == "active")
-    )).scalars():
-        results.append(SearchResult(id=s.id, entity_type="someday", title=s.objective, status=s.status))
-
-    # Inbox
-    for i in (await db.execute(
-        base_q(Inbox, Inbox.content.ilike(pattern)).where(Inbox.status == "open")
-    )).scalars():
-        results.append(SearchResult(id=i.id, entity_type="inbox", title=i.content, status=i.status))
-
-    # Agenda
-    agenda_q = (
-        select(Agenda)
-        .where(Agenda.owner_id == current_user.id)
-        .where(or_(Agenda.topic.ilike(pattern), Agenda.notes.ilike(pattern)))
+    await collect(
+        _matching(current_user, Project, pattern, Project.objective, Project.id, Project.name)
+        .where(Project.archived_at.is_(None)),
+        lambda p: p.item_type, lambda p: p.objective, lambda p: p.status,
     )
-    for ag in (await db.execute(agenda_q)).scalars():
-        results.append(SearchResult(id=ag.id, entity_type="agenda", title=ag.topic, status=ag.status))
-
+    await collect(
+        _matching(current_user, NextAction, pattern, NextAction.description)
+        .where(NextAction.status == ActionStatus.open),
+        "action", lambda a: a.description, lambda a: a.status,
+    )
+    await collect(
+        _matching(current_user, WaitingFor, pattern, WaitingFor.description)
+        .where(WaitingFor.status == WaitingForStatus.open),
+        "waiting_for", lambda w: w.description, lambda w: w.status,
+    )
+    await collect(
+        _matching(current_user, Note, pattern, Note.details),
+        "note", lambda n: n.details[:NOTE_TITLE_MAX], lambda n: "active",
+    )
+    await collect(
+        _matching(current_user, Someday, pattern, Someday.objective).where(Someday.status == SomedayStatus.active),
+        "someday", lambda s: s.objective, lambda s: s.status,
+    )
+    await collect(
+        _matching(current_user, Inbox, pattern, Inbox.content).where(Inbox.status == InboxStatus.open),
+        "inbox", lambda i: i.content, lambda i: i.status,
+    )
+    await collect(
+        _matching(current_user, Agenda, pattern, Agenda.topic, Agenda.notes),
+        "agenda", lambda ag: ag.topic, lambda ag: ag.status,
+    )
     return results

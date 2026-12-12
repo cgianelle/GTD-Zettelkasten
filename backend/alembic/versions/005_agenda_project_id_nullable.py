@@ -5,7 +5,6 @@ Revises: 004
 Create Date: 2026-03-31
 """
 from alembic import op
-import sqlalchemy as sa
 
 revision = "005"
 down_revision = "004"

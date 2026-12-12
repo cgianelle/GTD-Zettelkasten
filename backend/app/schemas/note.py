@@ -3,6 +3,8 @@ from typing import Optional
 
 from pydantic import BaseModel
 
+from app.schemas.base import PatchSchema
+
 
 class NoteBase(BaseModel):
     reference_ids: list[str] = []
@@ -20,7 +22,7 @@ class NoteCreate(BaseModel):
     tags: list[str] = []
 
 
-class NoteUpdate(BaseModel):
+class NoteUpdate(PatchSchema):
     reference_ids: Optional[list[str]] = None
     linked_note_ids: Optional[list[str]] = None
     date: Optional[Date] = None

@@ -1,7 +1,8 @@
 from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import ARRAY, Date, DateTime, ForeignKey, Integer, SmallInteger, String, Text, func
+from sqlalchemy import Date, DateTime, ForeignKey, func, Index, Integer, SmallInteger, String, Text
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -9,6 +10,11 @@ from app.database import Base
 
 class Project(Base):
     __tablename__ = "projects"
+    __table_args__ = (
+        Index("idx_projects_archived_at", "archived_at"),
+        Index("idx_projects_owner_id", "owner_id"),
+        Index("idx_projects_status", "status"),
+    )
 
     id: Mapped[str] = mapped_column(String(16), primary_key=True)
     item_type: Mapped[str] = mapped_column(String(16), nullable=False)  # project | working_group

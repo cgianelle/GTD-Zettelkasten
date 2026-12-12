@@ -1,92 +1,58 @@
-from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Depends
 
-from app.dependencies import get_current_active_user, get_db
+from app.dependencies import CurrentUser, DbSession, get_current_active_user
+from app.enums import IssueStatus
 from app.models.issue import Issue
-from app.models.user import User
 from app.schemas.issue import IssueCreate, IssueResponse, IssueUpdate
-from app.services.id_generator import next_id
+from app.services.crud import apply_patch, get_owned_or_404, save
+from app.services.id_generator import Prefix, next_id
+from app.services.lifecycle import set_status
+from app.services.query_filters import owned_by, with_status
 
 router = APIRouter(prefix="/issues", tags=["issues"], dependencies=[Depends(get_current_active_user)])
+
+LABEL = "Issue"
 
 
 @router.get("", response_model=list[IssueResponse])
 async def list_issues(
+    db: DbSession,
+    current_user: CurrentUser,
     project_id: Optional[str] = None,
-    status: Optional[str] = None,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    status: Optional[IssueStatus] = None,
 ):
-    q = select(Issue).where(Issue.owner_id == current_user.id)
+    q = owned_by(Issue, current_user)
     if project_id:
         q = q.where(Issue.project_id == project_id)
-    if status:
-        q = q.where(Issue.status == status)
+    q = with_status(q, Issue, status, None)
     q = q.order_by(Issue.created_at.desc())
-    result = await db.execute(q)
-    return result.scalars().all()
+    return (await db.execute(q)).scalars().all()
 
 
 @router.post("", response_model=IssueResponse, status_code=201)
-async def create_issue(
-    data: IssueCreate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    entity_id = await next_id("iss", db)
-    issue = Issue(id=entity_id, owner_id=current_user.id, **data.model_dump())
+async def create_issue(data: IssueCreate, db: DbSession, current_user: CurrentUser):
+    issue = Issue(id=await next_id(Prefix.ISSUE, db), owner_id=current_user.id, **data.model_dump())
+    set_status(issue, data.status)
     db.add(issue)
-    await db.commit()
-    await db.refresh(issue)
-    return issue
+    return await save(db, issue)
 
 
 @router.get("/{issue_id}", response_model=IssueResponse)
-async def get_issue(
-    issue_id: str,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    issue = await db.get(Issue, issue_id)
-    if not issue or issue.owner_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Issue not found")
-    return issue
+async def get_issue(issue_id: str, db: DbSession, current_user: CurrentUser):
+    return await get_owned_or_404(db, Issue, issue_id, current_user, LABEL)
 
 
 @router.patch("/{issue_id}", response_model=IssueResponse)
-async def update_issue(
-    issue_id: str,
-    data: IssueUpdate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    issue = await db.get(Issue, issue_id)
-    if not issue or issue.owner_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Issue not found")
-    update_data = data.model_dump(exclude_none=True)
-    for field, value in update_data.items():
-        setattr(issue, field, value)
-    if "status" in update_data and update_data["status"] == "done" and issue.resolved_at is None:
-        issue.resolved_at = datetime.now(timezone.utc)
-    elif "status" in update_data and update_data["status"] != "done":
-        issue.resolved_at = None
-    await db.commit()
-    await db.refresh(issue)
-    return issue
+async def update_issue(issue_id: str, data: IssueUpdate, db: DbSession, current_user: CurrentUser):
+    issue = await get_owned_or_404(db, Issue, issue_id, current_user, LABEL)
+    apply_patch(issue, data)
+    return await save(db, issue)
 
 
 @router.delete("/{issue_id}", status_code=204)
-async def delete_issue(
-    issue_id: str,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    issue = await db.get(Issue, issue_id)
-    if not issue or issue.owner_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Issue not found")
+async def delete_issue(issue_id: str, db: DbSession, current_user: CurrentUser):
+    issue = await get_owned_or_404(db, Issue, issue_id, current_user, LABEL)
     await db.delete(issue)
     await db.commit()

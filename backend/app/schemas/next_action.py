@@ -3,6 +3,9 @@ from typing import Optional
 
 from pydantic import BaseModel
 
+from app.enums import ActionStatus
+from app.schemas.base import PatchSchema
+
 
 class NextActionBase(BaseModel):
     project_ids: list[str] = []
@@ -12,14 +15,16 @@ class NextActionBase(BaseModel):
     delegates: list[str] = []
     tags: list[str] = []
     deadline: Optional[date] = None
-    status: str = "open"
+    status: ActionStatus = ActionStatus.open
 
 
 class NextActionCreate(NextActionBase):
     pass
 
 
-class NextActionUpdate(BaseModel):
+class NextActionUpdate(PatchSchema):
+    nullable_fields = frozenset({"deadline"})
+
     project_ids: Optional[list[str]] = None
     description: Optional[str] = None
     notes: Optional[list[str]] = None
@@ -27,7 +32,7 @@ class NextActionUpdate(BaseModel):
     delegates: Optional[list[str]] = None
     tags: Optional[list[str]] = None
     deadline: Optional[date] = None
-    status: Optional[str] = None
+    status: Optional[ActionStatus] = None
 
 
 class NextActionResponse(NextActionBase):

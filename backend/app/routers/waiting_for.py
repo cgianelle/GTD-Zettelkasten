@@ -1,109 +1,67 @@
-from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import any_, literal, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Depends
 
-from app.dependencies import get_current_active_user, get_db
-from app.models.user import User
+from app.dependencies import CurrentUser, DbSession, get_current_active_user
+from app.enums import WaitingForStatus
 from app.models.waiting_for import WaitingFor
 from app.schemas.waiting_for import WaitingForCreate, WaitingForResponse, WaitingForUpdate
-from app.services.id_generator import next_id
+from app.services.crud import apply_patch, get_owned_or_404, save
+from app.services.id_generator import Prefix, next_id
+from app.services.lifecycle import set_status
+from app.services.query_filters import owned_by, with_array_member, with_status
 
 router = APIRouter(prefix="/waiting-for", tags=["waiting-for"], dependencies=[Depends(get_current_active_user)])
+
+LABEL = "Waiting-for"
 
 
 @router.get("", response_model=list[WaitingForResponse])
 async def list_waiting_for(
-    status: Optional[str] = None,
+    db: DbSession,
+    current_user: CurrentUser,
+    status: Optional[WaitingForStatus] = None,
     project_id: Optional[str] = None,
     tag: Optional[str] = None,
     include_resolved: bool = False,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
 ):
-    q = select(WaitingFor).where(WaitingFor.owner_id == current_user.id)
-    if status:
-        q = q.where(WaitingFor.status == status)
-    elif not include_resolved:
-        q = q.where(WaitingFor.status == "open")
-    if project_id:
-        q = q.where(literal(project_id) == any_(WaitingFor.project_ids))
-    if tag:
-        q = q.where(literal(tag) == any_(WaitingFor.tags))
+    q = owned_by(WaitingFor, current_user)
+    q = with_status(q, WaitingFor, status, None if include_resolved else WaitingForStatus.open)
+    q = with_array_member(q, WaitingFor.project_ids, project_id)
+    q = with_array_member(q, WaitingFor.tags, tag)
     q = q.order_by(WaitingFor.created_at.desc())
-    result = await db.execute(q)
-    return result.scalars().all()
+    return (await db.execute(q)).scalars().all()
 
 
 @router.post("", response_model=WaitingForResponse, status_code=201)
-async def create_waiting_for(
-    data: WaitingForCreate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    entity_id = await next_id("w", db)
-    wf = WaitingFor(id=entity_id, owner_id=current_user.id, **data.model_dump())
+async def create_waiting_for(data: WaitingForCreate, db: DbSession, current_user: CurrentUser):
+    wf = WaitingFor(id=await next_id(Prefix.WAITING_FOR, db), owner_id=current_user.id, **data.model_dump())
+    set_status(wf, data.status)
     db.add(wf)
-    await db.commit()
-    await db.refresh(wf)
-    return wf
+    return await save(db, wf)
 
 
 @router.get("/{wf_id}", response_model=WaitingForResponse)
-async def get_waiting_for(
-    wf_id: str,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    wf = await db.get(WaitingFor, wf_id)
-    if not wf or wf.owner_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Waiting-for not found")
-    return wf
+async def get_waiting_for(wf_id: str, db: DbSession, current_user: CurrentUser):
+    return await get_owned_or_404(db, WaitingFor, wf_id, current_user, LABEL)
 
 
 @router.patch("/{wf_id}", response_model=WaitingForResponse)
-async def update_waiting_for(
-    wf_id: str,
-    data: WaitingForUpdate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    wf = await db.get(WaitingFor, wf_id)
-    if not wf or wf.owner_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Waiting-for not found")
-    for field, value in data.model_dump(exclude_none=True).items():
-        setattr(wf, field, value)
-    await db.commit()
-    await db.refresh(wf)
-    return wf
+async def update_waiting_for(wf_id: str, data: WaitingForUpdate, db: DbSession, current_user: CurrentUser):
+    wf = await get_owned_or_404(db, WaitingFor, wf_id, current_user, LABEL)
+    apply_patch(wf, data)
+    return await save(db, wf)
 
 
 @router.delete("/{wf_id}", status_code=204)
-async def remove_waiting_for(
-    wf_id: str,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    wf = await db.get(WaitingFor, wf_id)
-    if not wf or wf.owner_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Waiting-for not found")
-    wf.status = "removed"
+async def remove_waiting_for(wf_id: str, db: DbSession, current_user: CurrentUser):
+    wf = await get_owned_or_404(db, WaitingFor, wf_id, current_user, LABEL)
+    set_status(wf, WaitingForStatus.removed)
     await db.commit()
 
 
 @router.post("/{wf_id}/resolve", response_model=WaitingForResponse)
-async def resolve_waiting_for(
-    wf_id: str,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    wf = await db.get(WaitingFor, wf_id)
-    if not wf or wf.owner_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Waiting-for not found")
-    wf.status = "received"
-    wf.resolved_at = datetime.now(timezone.utc)
-    await db.commit()
-    await db.refresh(wf)
-    return wf
+async def resolve_waiting_for(wf_id: str, db: DbSession, current_user: CurrentUser):
+    wf = await get_owned_or_404(db, WaitingFor, wf_id, current_user, LABEL)
+    set_status(wf, WaitingForStatus.received)
+    return await save(db, wf)
