@@ -33,7 +33,7 @@ export default function WorkingGroupsPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-gray-100">Working Groups</h1>
-        <button onClick={() => setShowCreate(true)} className="btn-primary">+ New Working Group</button>
+        <button onClick={() => setShowCreate(true)} data-testid="new-working-group" className="btn-primary">+ New Working Group</button>
       </div>
 
       {/* Filters */}
@@ -54,6 +54,7 @@ export default function WorkingGroupsPage() {
         <label className="flex items-center gap-2 text-xs text-gray-400 cursor-pointer">
           <input
             type="checkbox"
+            data-testid="include-archived"
             checked={includeArchived}
             onChange={(e) => setIncludeArchived(e.target.checked)}
             className="rounded"
@@ -68,7 +69,7 @@ export default function WorkingGroupsPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {groups.map((g) => (
-            <div key={g.id} className="card space-y-3 hover:border-gray-700 transition-colors">
+            <div key={g.id} data-testid="working-group-row" data-id={g.id} className="card space-y-3 hover:border-gray-700 transition-colors">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex gap-2 items-center flex-wrap">
                   <IDChip id={g.id} />

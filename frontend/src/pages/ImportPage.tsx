@@ -1,5 +1,6 @@
 import { useState, useRef } from "react";
 import { apiClient } from "../api/client";
+import { extractApiError } from "../api/errors";
 
 interface PreviewData {
   projects: number;
@@ -19,6 +20,8 @@ interface CommitResult {
   someday_imported: number;
   inbox_imported: number;
   agenda_imported: number;
+  /** Original project ID -> new ID, for projects whose IDs were already taken by another user. */
+  project_id_map: Record<string, string>;
   warnings: string[];
 }
 
@@ -69,7 +72,7 @@ export default function ImportPage() {
       });
       setPreview(res.data);
     } catch (e: unknown) {
-      setError(String(e));
+      setError(extractApiError(e, "Preview failed"));
     } finally {
       setLoading(false);
     }
@@ -85,7 +88,7 @@ export default function ImportPage() {
       setResult(res.data);
       setPreview(null);
     } catch (e: unknown) {
-      setError(String(e));
+      setError(extractApiError(e, "Import failed"));
     } finally {
       setLoading(false);
     }
@@ -105,12 +108,14 @@ export default function ImportPage() {
         <h2 className="text-sm font-semibold text-gray-300 mb-4">Select Files</h2>
         {FILE_INPUTS.map(({ key, label }) => (
           <div key={key} className="flex items-center gap-3">
-            <label className="text-sm text-gray-400 w-40 flex-shrink-0">{label}</label>
+            <label htmlFor={`import-file-${key}`} className="text-sm text-gray-400 w-40 flex-shrink-0">{label}</label>
             <label className="flex-1">
               <input
+                id={`import-file-${key}`}
+                data-testid={`import-file-${key}`}
                 type="file"
                 accept=".md,.txt"
-                className="hidden"
+                className="sr-only"
                 onChange={(e) => handleFileChange(key, e.target.files?.[0] ?? null)}
               />
               <div className={`input cursor-pointer text-xs ${files[key] ? "text-green-400" : "text-gray-500"}`}>
@@ -125,20 +130,21 @@ export default function ImportPage() {
       <div className="flex gap-3">
         <button
           onClick={handlePreview}
+          data-testid="import-preview"
           disabled={loading || Object.keys(files).length === 0}
           className="btn-secondary disabled:opacity-50"
         >
           {loading ? "Parsing…" : "Parse & Preview"}
         </button>
         {preview && (
-          <button onClick={handleCommit} disabled={loading} className="btn-primary disabled:opacity-50">
+          <button onClick={handleCommit} data-testid="import-commit" disabled={loading} className="btn-primary disabled:opacity-50">
             {loading ? "Importing…" : "Commit Import"}
           </button>
         )}
       </div>
 
       {error && (
-        <div className="card border-red-900 bg-red-950/20">
+        <div role="alert" data-testid="import-error" className="card border-red-900 bg-red-950/20">
           <p className="text-red-400 text-sm">{error}</p>
         </div>
       )}
@@ -166,8 +172,8 @@ export default function ImportPage() {
             <div>
               <p className="text-xs font-medium text-amber-400 mb-2">Warnings ({preview.warnings.length})</p>
               <div className="space-y-1 max-h-48 overflow-y-auto">
-                {preview.warnings.map((w, i) => (
-                  <p key={i} className="text-xs text-amber-300/70 font-mono">• {w}</p>
+                {preview.warnings.map((w) => (
+                  <p key={w} className="text-xs text-amber-300/70 font-mono">• {w}</p>
                 ))}
               </div>
             </div>
@@ -177,7 +183,7 @@ export default function ImportPage() {
 
       {/* Result */}
       {result && (
-        <div className="card border-green-900/40 bg-green-950/10 space-y-3">
+        <div data-testid="import-result" className="card border-green-900/40 bg-green-950/10 space-y-3">
           <h2 className="text-sm font-semibold text-green-400">✓ Import Complete</h2>
           <div className="grid grid-cols-2 gap-2 text-sm">
             <span className="text-gray-400">Projects imported:</span>
@@ -195,12 +201,22 @@ export default function ImportPage() {
             <span className="text-gray-400">Agenda imported:</span>
             <span className="text-gray-100">{result.agenda_imported}</span>
           </div>
+          {Object.keys(result.project_id_map ?? {}).length > 0 && (
+            <div data-testid="import-id-map">
+              <p className="text-xs font-medium text-amber-400 mb-1">Projects given new IDs (original ID in use)</p>
+              <div className="space-y-1">
+                {Object.entries(result.project_id_map).map(([from, to]) => (
+                  <p key={from} className="text-xs text-gray-300 font-mono">{from} → {to}</p>
+                ))}
+              </div>
+            </div>
+          )}
           {result.warnings.length > 0 && (
             <div>
               <p className="text-xs font-medium text-amber-400 mb-1">Warnings</p>
               <div className="space-y-1 max-h-32 overflow-y-auto">
-                {result.warnings.map((w, i) => (
-                  <p key={i} className="text-xs text-amber-300/70 font-mono">• {w}</p>
+                {result.warnings.map((w) => (
+                  <p key={w} className="text-xs text-amber-300/70 font-mono">• {w}</p>
                 ))}
               </div>
             </div>

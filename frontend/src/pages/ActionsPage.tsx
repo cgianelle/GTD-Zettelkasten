@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useActions, useCreateAction, useCompleteAction, useRemoveAction, useUpdateAction } from "../hooks/useActions";
 import Modal from "../components/ui/Modal";
+import TagFilterBar, { TagChip } from "../components/ui/TagFilterBar";
+import { useTagFilter } from "../hooks/useTagFilter";
 import Badge from "../components/ui/Badge";
 import IDChip from "../components/ui/IDChip";
 import ActionForm from "../components/forms/ActionForm";
@@ -9,7 +11,6 @@ import type { NextAction } from "../types";
 export default function ActionsPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<NextAction | null>(null);
-  const [activeTag, setActiveTag] = useState<string | null>(null);
 
   const { data: actions = [], isLoading } = useActions({});
   const createAction = useCreateAction();
@@ -17,40 +18,23 @@ export default function ActionsPage() {
   const removeAction = useRemoveAction();
   const updateAction = useUpdateAction();
 
-  const allTags = [...new Set(actions.flatMap((a) => a.tags))].sort();
-  const visible = activeTag ? actions.filter((a) => a.tags.includes(activeTag)) : actions;
+  const { allTags, visible, activeTag, setActiveTag, toggleTag } = useTagFilter(actions);
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-gray-100">Next Actions</h1>
-        <button onClick={() => setShowCreate(true)} className="btn-primary">+ New Action</button>
+        <button onClick={() => setShowCreate(true)} data-testid="new-action" className="btn-primary">+ New Action</button>
       </div>
 
-      {allTags.length > 0 && (
-        <div className="flex gap-1.5 flex-wrap">
-          {allTags.map((tag) => (
-            <button
-              key={tag}
-              onClick={() => setActiveTag(activeTag === tag ? null : tag)}
-              className={`text-xs px-2 py-0.5 rounded-full border transition-colors ${
-                activeTag === tag
-                  ? "bg-violet-700 border-violet-500 text-white"
-                  : "border-gray-700 text-gray-400 hover:border-violet-500 hover:text-violet-300"
-              }`}
-            >
-              #{tag}
-            </button>
-          ))}
-        </div>
-      )}
+      <TagFilterBar tags={allTags} activeTag={activeTag} onChange={setActiveTag} />
 
       {isLoading ? (
         <p className="text-gray-500">Loading...</p>
       ) : (
         <div className="space-y-2">
           {visible.map((a) => (
-            <div key={a.id} className="card flex items-start gap-3">
+            <div key={a.id} data-testid="action-row" data-id={a.id} className="card flex items-start gap-3">
               <div className="flex-shrink-0 pt-0.5">
                 <button
                   onClick={() => completeAction.mutate(a.id)}
@@ -75,17 +59,7 @@ export default function ActionsPage() {
                 {a.tags.length > 0 && (
                   <div className="flex gap-1 mt-1 flex-wrap">
                     {a.tags.map((tag) => (
-                      <button
-                        key={tag}
-                        onClick={() => setActiveTag(activeTag === tag ? null : tag)}
-                        className={`text-xs px-1.5 py-0.5 rounded-full border transition-colors ${
-                          activeTag === tag
-                            ? "bg-violet-700 border-violet-500 text-white"
-                            : "border-gray-700 text-violet-400 hover:border-violet-500"
-                        }`}
-                      >
-                        #{tag}
-                      </button>
+                      <TagChip key={tag} tag={tag} active={activeTag === tag} onToggle={() => toggleTag(tag)} />
                     ))}
                   </div>
                 )}
@@ -112,7 +86,7 @@ export default function ActionsPage() {
           ))}
           {visible.length === 0 && (
             <p className="text-gray-600 italic">
-              {activeTag ? `No actions tagged #${activeTag}.` : "No open actions."}
+              {activeTag ? `No actions tagged "${activeTag}".` : "No open actions."}
             </p>
           )}
         </div>

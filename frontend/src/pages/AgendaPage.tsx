@@ -35,7 +35,7 @@ export default function AgendaPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-gray-100">Agenda</h1>
-        <button onClick={() => setShowCreate(true)} className="btn-primary">+ New Agenda Item</button>
+        <button onClick={() => setShowCreate(true)} data-testid="new-agenda" className="btn-primary">+ New Agenda Item</button>
       </div>
 
       {/* Status tabs */}

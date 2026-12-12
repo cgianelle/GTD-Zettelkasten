@@ -96,7 +96,7 @@ export default function SomedayPage() {
           <h1 className="text-xl font-bold text-gray-100">Someday / Maybe</h1>
           <p className="text-xs text-gray-500 mt-0.5">Ideas and projects that aren't active yet</p>
         </div>
-        <button onClick={() => setShowCreate(true)} className="btn-primary">+ New Idea</button>
+        <button onClick={() => setShowCreate(true)} data-testid="new-someday" className="btn-primary">+ New Idea</button>
       </div>
 
       {isLoading ? (
@@ -104,7 +104,7 @@ export default function SomedayPage() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {items.map((item) => (
-            <div key={item.id} className="card space-y-3">
+            <div key={item.id} data-testid="someday-row" data-id={item.id} className="card space-y-3">
               <div className="flex items-center gap-2">
                 <IDChip id={item.id} />
               </div>

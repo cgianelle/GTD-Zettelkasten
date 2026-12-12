@@ -194,6 +194,7 @@ export default function GraphPage() {
         <label className="flex items-center gap-1 text-xs text-gray-400 ml-auto cursor-pointer">
           <input
             type="checkbox"
+            data-testid="include-archived"
             checked={includeArchived}
             onChange={(e) => setIncludeArchived(e.target.checked)}
           />

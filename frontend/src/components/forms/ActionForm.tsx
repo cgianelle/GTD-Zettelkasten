@@ -1,3 +1,4 @@
+import FormField from "../ui/FormField";
 import { useForm, Controller } from "react-hook-form";
 import TagInput from "../ui/TagInput";
 import { useActions } from "../../hooks/useActions";
@@ -41,106 +42,125 @@ export default function ActionForm({ defaultValues, onSubmit, onCancel, isLoadin
   });
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-      <div>
-        <label className="block text-xs text-gray-400 mb-1">Description *</label>
-        <textarea
-          {...register("description", { required: true })}
-          rows={3}
-          className="input w-full"
-          placeholder="What's the next physical action?"
-        />
-      </div>
+    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" data-testid="action-form">
+      <FormField label="Description *">
+        {(id) => (
+          <textarea
+            id={id}
+            data-testid="action-description"
+            {...register("description", { required: true })}
+            rows={3}
+            className="input w-full"
+            placeholder="What's the next physical action?"
+          />
+        )}
+      </FormField>
 
-      <div>
-        <label className="block text-xs text-gray-400 mb-1">Deadline</label>
-        <input type="date" {...register("deadline", { setValueAs: (v) => v || null })} className="input w-full" />
-      </div>
+      <FormField label="Deadline">
+        {(id) => (
+          <input id={id} data-testid="action-deadline" type="date" {...register("deadline", { setValueAs: (v) => v || null })} className="input w-full" />
+        )}
+      </FormField>
 
-      <div>
-        <label className="block text-xs text-gray-400 mb-1">Project IDs</label>
-        <Controller
-          name="project_ids"
-          control={control}
-          render={({ field }) => (
-            <TagInput
-              value={field.value ?? []}
-              onChange={field.onChange}
-              placeholder="Search project..."
-              suggestionItems={projectSuggestions}
-            />
-          )}
-        />
-      </div>
+      <FormField label="Project IDs">
+        {(id) => (
+          <Controller
+            name="project_ids"
+            control={control}
+            render={({ field }) => (
+              <TagInput
+                id={id}
+                testId="action-project-ids"
+                value={field.value ?? []}
+                onChange={field.onChange}
+                placeholder="Search project..."
+                suggestionItems={projectSuggestions}
+              />
+            )}
+          />
+        )}
+      </FormField>
 
-      <div>
-        <label className="block text-xs text-gray-400 mb-1">Delegates</label>
-        <Controller
-          name="delegates"
-          control={control}
-          render={({ field }) => (
-            <TagInput
-              value={field.value ?? []}
-              onChange={field.onChange}
-              placeholder="Add person..."
-              suggestions={delegateSuggestions}
-            />
-          )}
-        />
-      </div>
+      <FormField label="Delegates">
+        {(id) => (
+          <Controller
+            name="delegates"
+            control={control}
+            render={({ field }) => (
+              <TagInput
+                id={id}
+                testId="action-delegates"
+                value={field.value ?? []}
+                onChange={field.onChange}
+                placeholder="Add person..."
+                suggestions={delegateSuggestions}
+              />
+            )}
+          />
+        )}
+      </FormField>
 
-      <div>
-        <label className="block text-xs text-gray-400 mb-1">Tags</label>
-        <Controller
-          name="tags"
-          control={control}
-          render={({ field }) => (
-            <TagInput
-              value={field.value ?? []}
-              onChange={field.onChange}
-              placeholder="Add tag..."
-              suggestions={tagSuggestions}
-            />
-          )}
-        />
-      </div>
+      <FormField label="Tags">
+        {(id) => (
+          <Controller
+            name="tags"
+            control={control}
+            render={({ field }) => (
+              <TagInput
+                id={id}
+                testId="action-tags"
+                value={field.value ?? []}
+                onChange={field.onChange}
+                placeholder="Add tag..."
+                suggestions={tagSuggestions}
+              />
+            )}
+          />
+        )}
+      </FormField>
 
-      <div>
-        <label className="block text-xs text-gray-400 mb-1">Notes</label>
-        <Controller
-          name="notes"
-          control={control}
-          render={({ field }) => (
-            <TagInput
-              value={field.value ?? []}
-              onChange={field.onChange}
-              placeholder="Add note..."
-            />
-          )}
-        />
-      </div>
+      <FormField label="Notes">
+        {(id) => (
+          <Controller
+            name="notes"
+            control={control}
+            render={({ field }) => (
+              <TagInput
+                id={id}
+                testId="action-notes"
+                value={field.value ?? []}
+                onChange={field.onChange}
+                placeholder="Add note..."
+              />
+            )}
+          />
+        )}
+      </FormField>
 
-      <div>
-        <label className="block text-xs text-gray-400 mb-1">Linked Notes</label>
-        <Controller
-          name="linked_note_ids"
-          control={control}
-          render={({ field }) => (
-            <TagInput
-              value={field.value ?? []}
-              onChange={field.onChange}
-              placeholder="Search note..."
-              suggestionItems={noteSuggestions}
-            />
-          )}
-        />
-      </div>
+      <FormField label="Linked Notes">
+        {(id) => (
+          <Controller
+            name="linked_note_ids"
+            control={control}
+            render={({ field }) => (
+              <TagInput
+                id={id}
+                testId="action-linked-note-ids"
+                value={field.value ?? []}
+                onChange={field.onChange}
+                placeholder="Search note..."
+                suggestionItems={noteSuggestions}
+              />
+            )}
+          />
+        )}
+      </FormField>
 
       <div className="flex gap-3 pt-2">
-        <button type="submit" disabled={isLoading} className="btn-primary flex-1">
+        <button type="submit" data-testid="action-submit" disabled={isLoading} className="btn-primary flex-1">
           {isLoading ? "Saving…" : "Save"}
         </button>
-        <button type="button" onClick={onCancel} className="btn-secondary flex-1">
+        <button type="button" data-testid="action-cancel" onClick={onCancel} className="btn-secondary flex-1">
           Cancel
         </button>
       </div>

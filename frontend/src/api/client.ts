@@ -1,8 +1,10 @@
 import axios from "axios";
 
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string) || "/api/v1";
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api/v1";
 
 export const TOKEN_KEY = "auth_token";
+
+const LOGIN_PATH = "/auth/login";
 
 export const apiClient = axios.create({
   baseURL: BASE_URL,
@@ -10,6 +12,14 @@ export const apiClient = axios.create({
     "Content-Type": "application/json",
   },
 });
+
+type UnauthorizedHandler = () => void;
+let onUnauthorized: UnauthorizedHandler | null = null;
+
+/** The AuthProvider registers how to react to an expired session (clear state, navigate via the router). */
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  onUnauthorized = handler;
+}
 
 // Attach Bearer token on every request
 apiClient.interceptors.request.use((config) => {
@@ -20,13 +30,18 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
-// On 401, clear token and redirect to login
+function isLoginRequest(url: string | undefined): boolean {
+  return (url ?? "").endsWith(LOGIN_PATH);
+}
+
+// A 401 on an authenticated call means the session is gone. A 401 from the login call itself is just
+// "wrong password": it must reach the login form so it can show the error.
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    if (axios.isAxiosError(error) && error.response?.status === 401 && !isLoginRequest(error.config?.url)) {
       localStorage.removeItem(TOKEN_KEY);
-      window.location.href = "/login";
+      onUnauthorized?.();
     }
     return Promise.reject(error);
   }

@@ -19,9 +19,11 @@ export default function TopBar() {
   return (
     <header className="h-14 flex-shrink-0 bg-gray-900 border-b border-gray-800 flex items-center px-6 gap-4">
       {/* Search */}
-      <form onSubmit={handleSearch} className="flex-1 max-w-md">
+      <form onSubmit={handleSearch} role="search" className="flex-1 max-w-md">
         <input
           type="search"
+          aria-label="Search everything"
+          data-testid="global-search"
           placeholder="Search everything..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
@@ -32,6 +34,8 @@ export default function TopBar() {
       {/* Theme toggle */}
       <button
         onClick={toggleTheme}
+        data-testid="theme-toggle"
+        aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
         title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
         className="p-1.5 rounded-lg text-gray-400 hover:text-gray-100 hover:bg-gray-800 transition-colors"
       >
@@ -52,6 +56,7 @@ export default function TopBar() {
           {user.is_admin && (
             <Link
               to="/admin"
+              data-testid="nav-admin"
               className="text-xs text-gray-400 hover:text-gray-100 px-2 py-1 rounded hover:bg-gray-800 transition-colors"
             >
               Admin
@@ -59,6 +64,7 @@ export default function TopBar() {
           )}
           <Link
             to="/change-password"
+            data-testid="user-menu"
             className="text-xs text-gray-400 hover:text-gray-100 px-2 py-1 rounded hover:bg-gray-800 transition-colors"
             title="Change password"
           >
@@ -66,6 +72,7 @@ export default function TopBar() {
           </Link>
           <button
             onClick={logout}
+            data-testid="logout"
             className="text-xs text-gray-400 hover:text-red-400 px-2 py-1 rounded hover:bg-gray-800 transition-colors"
             title="Sign out"
           >
