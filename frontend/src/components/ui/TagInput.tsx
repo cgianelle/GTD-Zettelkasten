@@ -12,9 +12,12 @@ interface TagInputProps {
   placeholder?: string;
   suggestions?: string[];
   suggestionItems?: SuggestionItem[];
+  /** Id for the text input, so a <label htmlFor> can target it. */
+  id?: string;
+  testId?: string;
 }
 
-export default function TagInput({ value, onChange, placeholder = "Add item...", suggestions, suggestionItems }: TagInputProps) {
+export default function TagInput({ value, onChange, placeholder = "Add item...", suggestions, suggestionItems, id, testId }: TagInputProps) {
   const [input, setInput] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -67,6 +70,7 @@ export default function TagInput({ value, onChange, placeholder = "Add item...",
             <button
               type="button"
               onClick={() => remove(tag)}
+              aria-label={`Remove ${tag}`}
               className="text-gray-400 hover:text-gray-100"
             >
               ×
@@ -77,6 +81,8 @@ export default function TagInput({ value, onChange, placeholder = "Add item...",
       <div className="relative flex gap-2" ref={containerRef}>
         <div className="relative flex-1">
           <input
+            id={id}
+            data-testid={testId}
             type="text"
             value={input}
             onChange={(e) => { setInput(e.target.value); setShowSuggestions(true); }}
@@ -108,6 +114,7 @@ export default function TagInput({ value, onChange, placeholder = "Add item...",
         <button
           type="button"
           onClick={() => add()}
+          data-testid={testId ? `${testId}-add` : undefined}
           className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 rounded text-sm text-gray-200"
         >
           Add

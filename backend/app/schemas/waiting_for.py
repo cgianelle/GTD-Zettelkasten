@@ -3,6 +3,9 @@ from typing import Optional
 
 from pydantic import BaseModel
 
+from app.enums import WaitingForStatus
+from app.schemas.base import PatchSchema
+
 
 class WaitingForBase(BaseModel):
     project_ids: list[str] = []
@@ -11,7 +14,7 @@ class WaitingForBase(BaseModel):
     notes: list[str] = []
     linked_note_ids: list[str] = []
     tags: list[str] = []
-    status: str = "open"
+    status: WaitingForStatus = WaitingForStatus.open
     follow_up_date: Optional[date] = None
 
 
@@ -19,14 +22,16 @@ class WaitingForCreate(WaitingForBase):
     pass
 
 
-class WaitingForUpdate(BaseModel):
+class WaitingForUpdate(PatchSchema):
+    nullable_fields = frozenset({"follow_up_date"})
+
     project_ids: Optional[list[str]] = None
     who: Optional[list[str]] = None
     description: Optional[str] = None
     notes: Optional[list[str]] = None
     linked_note_ids: Optional[list[str]] = None
     tags: Optional[list[str]] = None
-    status: Optional[str] = None
+    status: Optional[WaitingForStatus] = None
     follow_up_date: Optional[date] = None
 
 

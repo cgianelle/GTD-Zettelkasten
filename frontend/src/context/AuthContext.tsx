@@ -1,5 +1,7 @@
-import { createContext, useContext, useState, useCallback, ReactNode } from "react";
-import { TOKEN_KEY } from "../api/client";
+import { createContext, useContext, useState, useCallback, useEffect, useMemo, ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { TOKEN_KEY, setUnauthorizedHandler } from "../api/client";
 import { authApi } from "../api/auth";
 
 export interface AuthUser {
@@ -17,27 +19,39 @@ interface AuthContextType {
   changePassword: (current: string, newPass: string) => Promise<void>;
 }
 
-function decodeToken(token: string): AuthUser | null {
+interface JwtPayload {
+  sub: string;
+  username: string;
+  is_admin: boolean;
+  must_change_password: boolean;
+  exp: number;
+}
+
+/** Decodes the (unverified) payload of a JWT; the server remains the authority on every request. */
+export function parseJwtPayload(token: string): JwtPayload | null {
   try {
-    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-    return {
-      id: parseInt(payload.sub, 10),
-      username: payload.username,
-      is_admin: payload.is_admin,
-      must_change_password: payload.must_change_password,
-    };
+    const base64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const json = new TextDecoder().decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
+    return JSON.parse(json) as JwtPayload;
   } catch {
     return null;
   }
 }
 
+function decodeToken(token: string): AuthUser | null {
+  const payload = parseJwtPayload(token);
+  if (!payload) return null;
+  return {
+    id: parseInt(payload.sub, 10),
+    username: payload.username,
+    is_admin: payload.is_admin,
+    must_change_password: payload.must_change_password,
+  };
+}
+
 function isTokenExpired(token: string): boolean {
-  try {
-    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-    return payload.exp * 1000 < Date.now();
-  } catch {
-    return true;
-  }
+  const payload = parseJwtPayload(token);
+  return !payload || payload.exp * 1000 < Date.now();
 }
 
 function loadStoredAuth(): { token: string | null; user: AuthUser | null } {
@@ -52,9 +66,24 @@ function loadStoredAuth(): { token: string | null; user: AuthUser | null } {
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const stored = loadStoredAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [stored] = useState(loadStoredAuth);
   const [token, setToken] = useState<string | null>(stored.token);
   const [user, setUser] = useState<AuthUser | null>(stored.user);
+
+  const endSession = useCallback(() => {
+    localStorage.removeItem(TOKEN_KEY);
+    setToken(null);
+    setUser(null);
+    queryClient.clear(); // never leave one user's cached data around for the next login
+    navigate("/login", { replace: true });
+  }, [navigate, queryClient]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(endSession);
+    return () => setUnauthorizedHandler(null);
+  }, [endSession]);
 
   const login = useCallback(async (username: string, password: string) => {
     const { data } = await authApi.login(username, password);
@@ -64,12 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { must_change_password: data.must_change_password };
   }, []);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem(TOKEN_KEY);
-    setToken(null);
-    setUser(null);
-    window.location.href = "/login";
-  }, []);
+  const logout = endSession;
 
   const changePassword = useCallback(async (current: string, newPass: string) => {
     const { data } = await authApi.changePassword(current, newPass);
@@ -78,11 +102,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(decodeToken(data.access_token));
   }, []);
 
-  return (
-    <AuthContext.Provider value={{ user, token, login, logout, changePassword }}>
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({ user, token, login, logout, changePassword }),
+    [user, token, login, logout, changePassword]
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

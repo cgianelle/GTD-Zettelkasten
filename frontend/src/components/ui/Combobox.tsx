@@ -11,9 +11,11 @@ interface ComboboxProps {
   onChange: (value: string) => void;
   placeholder?: string;
   items: SuggestionItem[];
+  id?: string;
+  testId?: string;
 }
 
-export default function Combobox({ value, onChange, placeholder = "Search...", items }: ComboboxProps) {
+export default function Combobox({ value, onChange, placeholder = "Search...", items, id, testId }: ComboboxProps) {
   const [input, setInput] = useState(value);
   const [showDropdown, setShowDropdown] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -56,6 +58,8 @@ export default function Combobox({ value, onChange, placeholder = "Search...", i
   return (
     <div className="relative" ref={containerRef}>
       <input
+        id={id}
+        data-testid={testId}
         type="text"
         value={input}
         onChange={(e) => {

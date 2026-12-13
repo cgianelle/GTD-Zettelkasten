@@ -1,0 +1,28 @@
+# Isolated stack for Playwright E2E tests. Always run with a dedicated project name and env file:
+#
+#   docker compose -p gtdzk-e2e --env-file e2e/e2e.env \
+#     -f docker-compose.yml -f docker-compose.e2e.yml up --build --wait
+#
+# (e2e/scripts/stack.mjs and e2e/playwright.config.ts do exactly that.) Differences from the base file:
+#   * Postgres data lives on tmpfs: every run starts from a clean database and nothing is persisted.
+#   * Host ports are remapped to loopback-only 18080 (nginx) and 18000 (API), so a dev stack on 80/8000 is unaffected.
+#     The API port exists only so test setup can create users without sharing nginx's per-IP login rate limit.
+#   * Credentials come from e2e/e2e.env (throwaway values, never the developer's .env).
+services:
+  postgres:
+    restart: "no"
+    volumes: !override
+      - type: tmpfs
+        target: /var/lib/postgresql/data
+
+  backend:
+    restart: "no"
+    healthcheck:
+      interval: 3s
+    ports: !override
+      - "127.0.0.1:${E2E_API_PORT:-18000}:8000"
+
+  frontend:
+    restart: "no"
+    ports: !override
+      - "127.0.0.1:${E2E_WEB_PORT:-18080}:80"

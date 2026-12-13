@@ -24,16 +24,17 @@ export default function Sidebar() {
   const favoriteProjects = allProjects.filter((p) => favorites.includes(p.id));
 
   return (
-    <aside className="w-56 flex-shrink-0 bg-gray-900 border-r border-gray-800 flex flex-col">
+    <aside aria-label="Sidebar" className="w-56 flex-shrink-0 bg-gray-900 border-r border-gray-800 flex flex-col">
       <div className="px-4 py-5 border-b border-gray-800">
         <h1 className="text-sm font-bold text-gray-100 tracking-wide">GTD + ZK</h1>
         <p className="text-xs text-gray-500 mt-0.5">Getting Things Done</p>
       </div>
-      <nav className="flex-1 py-3 overflow-y-auto min-h-0">
+      <nav aria-label="Main" className="flex-1 py-3 overflow-y-auto min-h-0">
         {navItems.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
+            data-testid={`nav-${item.to.slice(1)}`}
             className={({ isActive }) =>
               `flex items-center gap-3 px-4 py-2 text-sm transition-colors ${
                 isActive
@@ -56,6 +57,7 @@ export default function Sidebar() {
               <Link
                 key={p.id}
                 to={`/projects/${encodeURIComponent(p.id)}`}
+                data-testid={`favorite-${p.id}`}
                 className="flex items-center gap-2 px-4 py-1.5 text-xs text-gray-400 hover:text-gray-100 hover:bg-gray-800/50 transition-colors truncate"
                 title={p.objective}
               >

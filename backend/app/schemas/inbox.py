@@ -3,21 +3,24 @@ from typing import Optional
 
 from pydantic import BaseModel
 
+from app.enums import InboxStatus
+from app.schemas.base import PatchSchema
+
 
 class InboxBase(BaseModel):
     content: str
     notes: list[str] = []
-    status: str = "open"
+    status: InboxStatus = InboxStatus.open
 
 
 class InboxCreate(InboxBase):
     pass
 
 
-class InboxUpdate(BaseModel):
+class InboxUpdate(PatchSchema):
     content: Optional[str] = None
     notes: Optional[list[str]] = None
-    status: Optional[str] = None
+    status: Optional[InboxStatus] = None
 
 
 class InboxProcessRequest(BaseModel):

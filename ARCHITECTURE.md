@@ -8,7 +8,7 @@ A self-hosted personal productivity platform combining David Allen's Getting Thi
 - A **REST API** for programmatic access by an AI assistant (OpenClaw)
 - A **graph view** showing zettelkasten-style linkages between all items
 - **History retention** — all completions and archives are kept forever
-- A **Personal / Work context split** across all entity types
+- **Multi-user isolation** — every row has an `owner_id`; users only ever see their own data
 
 ---
 
@@ -26,13 +26,13 @@ A self-hosted personal productivity platform combining David Allen's Getting Thi
 │  ┌──────▼───────────────────▼────────┐   │          │  │
 │  │         nginx (port 80)           │   │          │  │
 │  │  /         → serve React SPA      │   │          │  │
-│  │  /api/     → proxy to :8000       │   │          │  │
+│  │  /api/     → proxy to backend:8000│   │          │  │
 │  └──────────────────┬────────────────┘   │          │  │
 │                     │                    │          │  │
 │  ┌──────────────────▼────────────────┐   │          │  │
-│  │       FastAPI backend (port 8000) │   │          │  │
-│  │  X-API-Key auth on all routes     │   │          │  │
-│  │  Alembic migrations on startup    │   │          │  │
+│  │  FastAPI backend (internal :8000) │   │          │  │
+│  │  JWT auth on all routes           │   │          │  │
+│  │  Alembic migrations in entrypoint │   │          │  │
 │  └──────────────────┬────────────────┘   │          │  │
 │                     │ asyncpg            │          │  │
 │  ┌──────────────────▼────────────────┐   │          │  │
@@ -42,7 +42,7 @@ A self-hosted personal productivity platform combining David Allen's Getting Thi
 └─────────────────────────────────────────────────────────┘
 ```
 
-All three services are defined in `docker-compose.yml`. The backend waits for the database healthcheck before starting.
+All three services are defined in `docker-compose.yml`. The backend waits for the database healthcheck; the frontend waits for the backend healthcheck (`/api/v1/health`, which reflects database connectivity). **The backend port is not published**: all traffic goes through nginx. `docker-compose.dev.yml` adds a loopback-only `127.0.0.1:8000` binding and `ENVIRONMENT=development` for local work.
 
 ---
 
@@ -99,7 +99,7 @@ IDs are zero-padded to 3 digits minimum and grow naturally beyond 999 (e.g. `p10
 
 - `project_ids` on `next_actions` and `waiting_for` is `TEXT[]` (not a single FK) because a single action can belong to multiple projects (e.g. a Jira ticket that spans three teams).
 - `reference_ids` on notes is also `TEXT[]` with no FK constraint — a note can reference any entity type cross-table. This is the zettelkasten link mechanism. Integrity is enforced at the application layer.
-- All entities carry a `context` column (`personal` | `work`) to enable per-context filtering across every view.
+- Every entity carries `owner_id` (FK to `users.id`). The earlier `context` (personal/work) column was dropped by migration 017.
 
 ### Table Schemas
 
@@ -107,7 +107,6 @@ IDs are zero-padded to 3 digits minimum and grow naturally beyond 999 (e.g. `p10
 ```
 id                VARCHAR(16) PK    -- p001, wg001
 item_type         VARCHAR(16)       -- project | working_group
-context           VARCHAR(16)       -- personal | work
 objective         TEXT NOT NULL
 links             TEXT[]            -- URLs or named references
 target_date       DATE
@@ -123,7 +122,6 @@ archived_at       TIMESTAMPTZ       -- NULL = active
 ```
 id            VARCHAR(16) PK
 project_ids   TEXT[]              -- can reference multiple projects
-context       VARCHAR(16)
 description   TEXT NOT NULL
 notes         TEXT[]
 linked_note_ids TEXT[]
@@ -139,7 +137,6 @@ completed_at  TIMESTAMPTZ
 ```
 id          VARCHAR(16) PK
 project_ids TEXT[]
-context     VARCHAR(16)
 who         TEXT[]              -- people being waited on
 description TEXT NOT NULL
 notes       TEXT[]
@@ -154,7 +151,6 @@ follow_up_date  DATE            -- optional; overrides the default 7-day stalene
 **`notes`**
 ```
 id              VARCHAR(16) PK
-context         VARCHAR(16)
 reference_ids   TEXT[]          -- GIN indexed; any entity IDs
 linked_note_ids TEXT[]          -- note-to-note zettelkasten links
 date            DATE NOT NULL
@@ -166,7 +162,6 @@ created_at      TIMESTAMPTZ
 **`someday`**
 ```
 id         VARCHAR(16) PK
-context    VARCHAR(16)
 objective  TEXT NOT NULL
 links      TEXT[]
 status     VARCHAR(16)         -- active | promoted | removed
@@ -176,7 +171,6 @@ created_at TIMESTAMPTZ
 **`inbox`**
 ```
 id           VARCHAR(16) PK
-context      VARCHAR(16)
 content      TEXT NOT NULL
 notes        TEXT[]
 status       VARCHAR(16)        -- open | processed | removed
@@ -230,24 +224,38 @@ The History page queries for all non-active statuses across entity types.
 
 ```
 backend/
-├── Dockerfile
-├── pyproject.toml               # dependencies
-├── alembic.ini                  # migration config
-├── alembic/
-│   ├── env.py                   # async migration runner
-│   └── versions/
-│       └── 001_initial_schema.py
+├── Dockerfile                   # non-root (uid 10001), hash-locked install, HEALTHCHECK
+├── entrypoint.sh                # alembic upgrade head -> python -m app.bootstrap -> exec uvicorn
+├── pyproject.toml               # dependencies, pytest/ruff/coverage config
+├── requirements.lock            # hash-pinned runtime deps (uv pip compile --generate-hashes)
+├── requirements-dev.lock        # hash-pinned runtime + dev deps
+├── alembic/versions/            # 001 .. 017
+├── tests/
+│   ├── conftest.py              # real Postgres, migrations once per session, savepoint sessions
+│   ├── unit/                    # config, auth, throttle, lifecycle, filters, importer, heatmap buckets
+│   ├── api/                     # tenant-isolation matrix, auth, admin, import, PATCH, summary, ids, health
+│   └── migrations/              # alembic drift check, data migrations on a scratch database
 └── app/
-    ├── main.py                  # FastAPI app, CORS, router registration
-    ├── config.py                # pydantic-settings (reads .env)
-    ├── database.py              # SQLAlchemy async engine + session factory
-    ├── dependencies.py          # get_db(), verify_api_key()
-    ├── models/                  # SQLAlchemy ORM models (project, next_action, waiting_for, note, someday, inbox, agenda)
-    ├── schemas/                 # Pydantic request/response models
-    ├── routers/                 # FastAPI APIRouter per entity
+    ├── main.py                  # app factory, CORS, router loop, error handlers, health
+    ├── config.py                # pydantic-settings; fails fast on weak/placeholder secrets
+    ├── database.py              # async engine, pool + statement/lock timeouts
+    ├── dependencies.py          # DbSession, CurrentUser, AdminUser (JWT via PyJWT)
+    ├── enums.py                 # StrEnum for item type and every status field
+    ├── bootstrap.py             # CLI: `python -m app.bootstrap` (never creates users)
+    ├── models/                  # ORM models; each declares its own indexes (alembic check is clean)
+    ├── schemas/                 # Pydantic models; PatchSchema base rejects null for non-nullable fields
+    ├── routers/                 # thin HTTP layer, one router per resource
     └── services/
-        ├── id_generator.py      # next_id(), sync_sequences()
-        └── importer.py          # markdown file parsers
+        ├── crud.py              # get_owned_or_404, apply_patch, save
+        ├── query_filters.py     # owned_by, with_array_member, with_status, escape_like
+        ├── lifecycle.py         # set_status: stamps/clears completed_at / resolved_at / processed_at
+        ├── id_generator.py      # Prefix, SEQUENCE_SOURCES, reserve_ids, next_id, sync_sequences
+        ├── import_service.py    # commit_import split into per-entity steps
+        ├── importer.py          # markdown parsers (pure)
+        ├── graph_builder.py     # source table + pure build_graph
+        ├── heatmap_buckets.py   # period table + pure bucketing
+        ├── auth.py              # bcrypt (72-byte guard, constant-time miss), JWT issue/verify
+        └── login_throttle.py    # in-memory per-username failure throttle
 ```
 
 ### Request Flow
@@ -256,10 +264,10 @@ backend/
 HTTP Request
     → nginx (port 80)
     → FastAPI (port 8000)
-    → get_current_active_user dependency  (decodes JWT, raises 401/403 if invalid)
+    → CurrentUser dependency              (decodes JWT, raises 401/403 if invalid)
     → router handler
     → get_db dependency                   (opens AsyncSession)
-    → service / ORM query                 (filtered by owner_id = current_user.id)
+    → get_owned_or_404 / owned_by(...)    (every query is scoped to owner_id = current_user.id)
     → PostgreSQL
     → Pydantic response model
     → JSON response
@@ -275,15 +283,15 @@ The dependency chain:
 - `get_current_active_user` — extends the above; raises 403 `password_change_required` if the user has not yet changed their initial password
 - `get_current_admin_user` — extends the above; raises 403 if `is_admin` is false
 
-Three bootstrap users are seeded on first migration run, all with `must_change_password=True`:
+Login is throttled: 5 failed attempts per username in 15 minutes returns `429` with `Retry-After` (in-memory, so per replica), and nginx adds a `limit_req` zone on `/api/v1/auth/login`. Passwords longer than 72 bytes are rejected at the schema layer (bcrypt silently truncates). Unknown usernames spend the same bcrypt time as known ones.
 
-| Username | Default password | Role |
-|---|---|---|
-| `admin` | `admin` | Admin (`is_admin=True`) |
-| `chris_personal` | `admin` | Standard user |
-| `chris_work` | `admin` | Standard user |
+**Bootstrap.** The application never creates users at runtime and never re-seeds a deleted account. Migration 007 creates the initial `admin`/`chris_*` rows with `must_change_password=True`. `python -m app.bootstrap` (run by the entrypoint after migrations) is idempotent: if `ADMIN_INITIAL_PASSWORD` is set, it replaces the password of any never-logged-in account that still uses the well-known default `admin`. Accounts created through the admin API receive a random one-time `temporary_password`, returned once in the response, and must change it at first login.
 
-All data entities have an `owner_id FK → users.id`. Users can only see and modify their own data. Existing data is partitioned by context: personal-context entities belong to `chris_personal`, work-context entities to `chris_work`.
+**Secrets.** `JWT_SECRET_KEY` must be at least 32 characters and not a known placeholder unless `ENVIRONMENT=development`; the application refuses to start otherwise. `DATABASE_URL` has no default. Compose uses `${VAR:?}` so missing secrets fail at `docker compose up`.
+
+**Admin safety.** The last active admin cannot be demoted, deactivated or deleted; deleting a user who owns data returns `409` (deactivate instead); deactivated users can be reactivated.
+
+All data entities have an `owner_id FK → users.id`. Isolation is enforced in one place: `get_owned_or_404` returns 404 for a row that is missing *or owned by someone else*, so foreign IDs cannot be probed. The tenant-isolation test matrix (`tests/api/test_tenant_isolation.py`) exercises every entity and verb with two users.
 
 ### API Routes
 
@@ -299,40 +307,31 @@ All data entities have an `owner_id FK → users.id`. Users can only see and mod
 | Someday      | JWT  | `GET/POST /someday` · `GET/PATCH/DELETE /someday/{id}` · `POST /someday/{id}/promote` |
 | Inbox        | JWT  | `GET/POST /inbox` · `PATCH /inbox/{id}` · `POST /inbox/{id}/process` · `DELETE /inbox/{id}` |
 | Agenda       | JWT  | `GET/POST /agenda` · `GET/PATCH /agenda/{id}` · `POST /agenda/{id}/complete` · `POST /agenda/{id}/reopen` |
+| Issues       | JWT  | `GET/POST /issues` · `GET/PATCH/DELETE /issues/{id}`               |
 | Graph        | JWT  | `GET /graph` · `GET /graph/node/{id}`                              |
+| Heatmap      | JWT  | `GET /heatmap?period=`                                             |
 | Summary      | JWT  | `GET /summary`                                                     |
-| Search       | JWT  | `GET /search?q=&context=`                                          |
+| Search       | JWT  | `GET /search?q=` (LIKE wildcards escaped)                         |
 | Import       | JWT  | `POST /import/preview` · `POST /import/commit`                     |
-| Admin        | JWT (admin) | `GET /admin/users` · `POST /admin/users` · `PATCH /admin/users/{id}` · `DELETE /admin/users/{id}` |
-| Health       | —    | `GET /health`                                                      |
+| Admin        | JWT (admin) | `GET/POST /admin/users` · `PATCH/DELETE /admin/users/{id}` · `POST /admin/users/{id}/reset-password` · `/deactivate` · `/reactivate` |
+| Health       | —    | `GET /health` — 200 `{"status":"ok","db":"connected"}` or 503 `{"status":"unavailable"}`; never returns error text |
 
-Common query parameters: `context` (personal|work|all), `status`, `include_archived`.
+Common query parameters: `status`, `include_archived`, `tag`, `project_id`. PATCH uses `exclude_unset` semantics: an omitted field is untouched, an explicit `null` clears nullable fields (422 for non-nullable ones). Setting a status to a terminal value stamps `completed_at` / `resolved_at` / `processed_at`, and leaving it clears the stamp. Status and `item_type` fields are enums (invalid values are 422); there are no DB CHECK constraints yet.
 
-**Interactive API docs:** `http://localhost:8000/api/docs`
+**Interactive API docs:** served at `/api/docs` only when `ENVIRONMENT` is not `production` (use `docker-compose.dev.yml`, `http://127.0.0.1:8000/api/docs`).
 
 ### ID Generation
 
-```python
-# services/id_generator.py
-async def next_id(prefix: str, db: AsyncSession) -> str:
-    result = await db.execute(
-        select(IdSequence).where(IdSequence.prefix == prefix).with_for_update()
-    )
-    seq = result.scalar_one()
-    seq.last_val += 1
-    await db.flush()                    # writes within current transaction
-    return f"{prefix}{str(seq.last_val).zfill(3)}"
-```
-
-The `SELECT FOR UPDATE` ensures that concurrent requests never generate the same ID. Because the ID is inserted in the same transaction as the entity, a rolled-back transaction does not advance the counter permanently (small gaps are acceptable).
+`services/id_generator.py` exposes `next_id(prefix, db)` and a batched `reserve_ids(prefix, count, db)`. Both take `SELECT ... FOR UPDATE` on the prefix row of `id_sequences`, so concurrent requests never get the same ID. `sync_sequences()` raises each counter to at least the highest existing ID matching `^prefix[0-9]+$` (the `ag` and `iss` prefixes are included). IDs are one **global** namespace across users (decision AD-1 below).
 
 ### Import Service
 
-`services/importer.py` contains one parser per file type. The import flow is:
+`services/importer.py` holds the pure markdown parsers; `services/import_service.py` writes the result (one function per entity type, all inside the request transaction):
 
-1. `POST /import/preview` — parses uploaded files, returns counts + warnings, **no DB writes**
-2. User reviews the preview in the UI
-3. `POST /import/commit` — writes all parsed items, preserving original project IDs (e.g. `p3`, `p8`), then calls `sync_sequences()` to update the sequence counters to the highest imported ID value
+1. `POST /import/preview` — parses uploaded files, returns counts + warnings, **no DB writes**. Uploads are capped at 5 MB (413) and must be text (NUL bytes give 400).
+2. `POST /import/commit` — writes everything owned by the caller, then syncs the sequences in the same transaction.
+
+**Project ID policy.** Project IDs from the file are kept when free. An ID the caller already owns is skipped with a warning (additive import). An ID owned by *another user* is never overwritten, and its existence is never revealed; the project is given a fresh ID instead, and every reference to it in the same import (actions, waiting-for, agenda, notes, someday) is rewritten. The response carries `project_id_map` (original to new) and the UI shows it.
 
 **Status mapping from legacy format:**
 
@@ -347,7 +346,7 @@ The `SELECT FOR UPDATE` ensures that concurrent requests never generate the same
 | Completed     | completed   |
 | *(missing)*   | planning    |
 
-**AGENDAS.md handling:** Agenda items (grouped by person) are imported as Next Actions with the section person name as the delegate.
+**AGENDAS.md handling:** Agenda items (grouped by person) are imported as first-class Agenda rows (`ag` prefix) with the person as `who`.
 
 ---
 
@@ -356,20 +355,21 @@ The `SELECT FOR UPDATE` ensures that concurrent requests never generate the same
 ```
 frontend/
 ├── Dockerfile                  # multi-stage: npm build → nginx serve
-├── nginx.conf                  # proxy /api/ → backend:8000, SPA fallback
+├── nginx.conf                  # proxy /api/, SPA fallback, security headers, gzip, login rate limit
 ├── src/
 │   ├── main.tsx                # ReactDOM.createRoot, providers
 │   ├── App.tsx                 # BrowserRouter + all route definitions
 │   ├── index.css               # Tailwind base + custom utility classes
 │   ├── types/index.ts          # TypeScript interfaces (mirror Pydantic schemas)
 │   ├── context/
-│   │   └── ContextFilter.tsx   # React context for personal/work/all toggle
+│   │   └── AuthContext.tsx     # session state; 401 handling via setUnauthorizedHandler
 │   ├── api/                    # Axios functions per entity
-│   │   └── client.ts           # Axios instance (base URL + X-API-Key header)
+│   │   └── client.ts           # Axios instance (base URL + Bearer token); errors.ts: extractApiError
 │   ├── hooks/                  # TanStack Query hooks per entity
 │   ├── components/
 │   │   ├── layout/             # AppShell, Sidebar, TopBar
-│   │   ├── ui/                 # Badge, IDChip, Modal, TagInput
+│   │   ├── ui/                 # Modal (dialog a11y), FormField, TagFilterBar, Tabs, ListCard, ConfirmModal, ...
+│   │   ├── project/            # ProjectHeader, ProjectMeta and one tab component per related entity
 │   │   └── forms/              # One form component per entity type
 │   └── pages/                  # One page component per route
 ```
@@ -378,7 +378,8 @@ frontend/
 
 - **Server state:** TanStack Query (React Query v5) — all API data lives here. Mutations automatically invalidate the relevant query keys.
 - **UI state:** React `useState` within each page/component (modals open/closed, filter selections, editing item).
-- **Global filter:** `ContextFilterContext` — a single React context holding `activeContext` (personal|work|all). Every page reads this and passes it as a query parameter.
+- **Auth:** `AuthContext` owns the session. Logging out or a 401 on an authenticated call clears the token and the query cache. A 401 from `/auth/login` is *not* an expired session and is shown on the login form.
+- **Tag filtering:** `useTagFilter` + `TagFilterBar` are shared by Actions, Waiting For, Notes and the project tabs.
 
 ### Routing
 
@@ -396,6 +397,9 @@ frontend/
 | `/graph`          | GraphPage            |
 | `/history`        | HistoryPage          |
 | `/import`         | ImportPage           |
+| `/admin`          | AdminPage (admins)   |
+| `/heatmap`        | HeatMapPage          |
+| `/working-groups` | WorkingGroupsPage    |
 
 ### Key Components
 
@@ -407,7 +411,7 @@ frontend/
 
 ### Authentication in the Frontend
 
-The frontend uses JWT Bearer tokens. On login, the token is stored in `localStorage` and attached to every API request via the Axios instance in `api/client.ts`. On 401 responses, the user is redirected to the login page. Tokens expire per `JWT_EXPIRE_HOURS` — the UI will prompt re-login when the token lapses.
+The frontend uses JWT Bearer tokens. On login, the token is stored in `localStorage` and attached to every API request via the Axios instance in `api/client.ts`. On a 401 from any call other than login, the session is ended and the user is sent to the login page. The token lives in `localStorage` (accepted risk, decision AD-4). Tokens expire per `JWT_EXPIRE_HOURS` — the UI will prompt re-login when the token lapses.
 
 ---
 
@@ -418,11 +422,11 @@ The frontend uses JWT Bearer tokens. On login, the token is stored in `localStor
 ```yaml
 services:
   postgres:   # postgres:16-alpine
-  backend:    # python:3.12-slim, runs alembic + uvicorn
+  backend:    # python:3.12-slim, non-root, healthcheck; entrypoint runs alembic + bootstrap + uvicorn
   frontend:   # nginx:1.27-alpine, serves built React app
 ```
 
-**Startup order:** `postgres` (healthcheck) → `backend` (runs migrations then starts API) → `frontend`
+**Startup order:** `postgres` (healthy) → `backend` (migrations, bootstrap, API; healthy) → `frontend`. Migrations run in the backend entrypoint, which is only safe with a single backend replica (decision AD-3); several replicas need a separate migration job.
 
 **Persistent data:** `postgres_data` named volume — survives `docker compose down` and restarts. Only `docker compose down -v` will destroy the database.
 
@@ -435,11 +439,17 @@ services:
 | `POSTGRES_PASSWORD` | Database password                  |
 | `JWT_SECRET_KEY`  | Secret used to sign JWT tokens — generate with `openssl rand -hex 32` |
 | `JWT_EXPIRE_HOURS` | Token lifetime in hours (default: 24) |
-| `ENVIRONMENT`     | `development` enables debug logging  |
+| `ENVIRONMENT`     | `development` / `test` / `production` (default `production`) |
+| `CORS_ORIGINS`    | Comma-separated allowed origins      |
+| `ADMIN_INITIAL_PASSWORD` | Optional; replaces the default `admin` password on never-logged-in seeded accounts at startup |
+| `WEB_CONCURRENCY` | uvicorn workers (default 2)          |
+| `BCRYPT_ROUNDS`   | bcrypt cost (default 12; tests use 4) |
+
+`POSTGRES_PASSWORD` and `JWT_SECRET_KEY` have no defaults and must be set. `.env.example` shows the shape; the real `.env` is never committed.
 
 ### Migrations
 
-Alembic manages schema migrations. The backend container runs `alembic upgrade head` before starting the API server. On a fresh database this creates all tables and seeds the `id_sequences` table. On subsequent restarts it is a no-op if no new migrations exist.
+Alembic manages schema migrations. The backend container runs `alembic upgrade head` before starting the API server. On a fresh database this creates all tables and seeds the `id_sequences` table. Models declare their indexes, so `alembic revision --autogenerate` no longer proposes dropping them; `tests/migrations` runs `alembic check` to catch drift. On subsequent restarts it is a no-op if no new migrations exist.
 
 To create a new migration after changing a model:
 ```bash
@@ -453,8 +463,9 @@ docker compose exec backend alembic revision --autogenerate -m "description"
 ### Starting / Stopping
 
 ```bash
-# First time (copy and edit .env)
+# First time (copy and edit .env; set POSTGRES_PASSWORD and JWT_SECRET_KEY)
 cp .env.example .env
+sed -i "s/^JWT_SECRET_KEY=.*/JWT_SECRET_KEY=$(openssl rand -hex 32)/" .env
 
 # Start all services
 docker compose up -d
@@ -477,8 +488,8 @@ docker compose down -v
 | URL | Description |
 |-----|-------------|
 | `http://localhost` | Web UI |
-| `http://localhost:8000/api/docs` | Interactive API docs (Swagger UI) |
-| `http://localhost:8000/api/v1/health` | Health check |
+| `http://localhost/api/v1/health` | Health check (through nginx) |
+| `http://127.0.0.1:8000/api/docs` | Swagger UI, only with `docker-compose.dev.yml` |
 
 ### API Usage (for OpenClaw)
 
@@ -493,10 +504,10 @@ TOKEN=$(curl -s -X POST http://localhost/api/v1/auth/login \
 curl -X POST http://localhost/api/v1/projects \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"objective":"New project","context":"work","status":"planning","priority":5}'
+  -d '{"objective":"New project","status":"planning","priority":5}'
 
-# List open actions (work context)
-curl "http://localhost/api/v1/actions?context=work" \
+# List open actions
+curl "http://localhost/api/v1/actions" \
   -H "Authorization: Bearer $TOKEN"
 
 # Complete an action
@@ -504,14 +515,14 @@ curl -X POST http://localhost/api/v1/actions/a001/complete \
   -H "Authorization: Bearer $TOKEN"
 
 # Search across everything
-curl "http://localhost/api/v1/search?q=kubernetes&context=work" \
+curl "http://localhost/api/v1/search?q=kubernetes" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
 IDs contain only alphanumeric characters and require no URL-encoding when used in path segments.
 
 The full OpenAPI schema (suitable for giving to an AI agent) is available at:
-`http://localhost:8000/api/openapi.json`
+`/api/openapi.json` (non-production only; use `docker-compose.dev.yml`)
 
 ### Importing Existing Markdown Files
 
@@ -520,4 +531,21 @@ The full OpenAPI schema (suitable for giving to an AI agent) is available at:
 3. Click **Parse & Preview** — inspect counts and any status-mapping warnings
 4. Click **Commit Import** — items are written to the database
 
-The import is **additive**: existing items are never modified or deleted. Duplicate project IDs are skipped with a warning. Original project IDs (e.g. `p3`, `p8`) are preserved exactly; sequence counters are updated to start above the highest imported value.
+The import is **additive**: existing items are never modified or deleted. Project IDs you already own are skipped with a warning; IDs held by another user are re-keyed (see *Import Service*). Free project IDs (e.g. `p3`, `p8`) are preserved; sequence counters are updated to start above the highest value.
+
+---
+
+## Testing and CI
+
+- **Backend:** `cd backend && TEST_DATABASE_URL=postgresql+asyncpg://USER:PW@HOST:PORT/NAME_test pytest`. A real PostgreSQL is required (the schema uses ARRAY, GIN and `FOR UPDATE`); the suite refuses a database whose name does not end in `_test`. Migrations run once per session; each test runs in a savepoint-wrapped session with `get_db` overridden, and a `committed_api` fixture covers behavior that needs real commits.
+- **Frontend:** `cd frontend && npm test` (Vitest, React Testing Library, MSW); `npm run typecheck`; `npm run build`.
+- **CI:** `.github/workflows/ci.yml` runs both suites against a Postgres 16 service, ruff, the build, and image builds with a compose config check.
+- Browser E2E tests are not part of this change set; the forms and key controls carry `data-testid` attributes (`{entity}-{field}`, `*-submit`, `*-cancel`, `*-row` with `data-id`) for them.
+
+## Architecture Decisions
+
+- **AD-1 Global ID namespace.** IDs (`p001`, `a042`, ...) are unique across all users because they are public API identifiers and primary keys. Import re-keys foreign-held IDs and reports the mapping instead of failing or overwriting. A per-user key would be a breaking schema change and is deferred.
+- **AD-2 Isolation in one function.** `get_owned_or_404` plus `owned_by` are the only way routers load rows; the two-user matrix is the regression net.
+- **AD-3 Migrations in the entrypoint.** Acceptable while the backend runs as one container; revisit before scaling out.
+- **AD-4 JWT in localStorage.** Accepted for a self-hosted single-origin app; mitigated by security headers and short-lived tokens. No refresh/revocation (deactivation is checked on every request).
+- **AD-5 Real PostgreSQL in tests.** No SQLite substitutes.

@@ -1,3 +1,4 @@
+import FormField from "../ui/FormField";
 import { useForm, Controller } from "react-hook-form";
 import TagInput from "../ui/TagInput";
 import Combobox from "../ui/Combobox";
@@ -45,109 +46,130 @@ export default function AgendaForm({ defaultValues, onSubmit, onCancel, isLoadin
   });
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" data-testid="agenda-form">
       {!hideProjectId && (
-        <div>
-          <label className="block text-xs text-gray-400 mb-1">Project / Working Group ID *</label>
+        <FormField label="Project / Working Group ID *">
+          {(id) => (
+            <Controller
+              name="project_id"
+              control={control}
+              rules={{ required: true }}
+              render={({ field }) => (
+                <Combobox
+                  id={id}
+                  testId="agenda-project-id"
+                  value={field.value ?? ""}
+                  onChange={field.onChange}
+                  placeholder="Search by ID or name…"
+                  items={projectSuggestions}
+                />
+              )}
+            />
+          )}
+        </FormField>
+      )}
+
+      <FormField label="Topic *">
+        {(id) => (
+          <textarea
+            id={id}
+            data-testid="agenda-topic"
+            {...register("topic", { required: true })}
+            rows={2}
+            className="input w-full"
+            placeholder="What needs to be discussed?"
+          />
+        )}
+      </FormField>
+
+      <FormField label="Who *">
+        {(id) => (
           <Controller
-            name="project_id"
+            name="who"
             control={control}
-            rules={{ required: true }}
+            rules={{ validate: (v) => (v && v.length > 0) || "At least one person required" }}
             render={({ field }) => (
-              <Combobox
-                value={field.value ?? ""}
+              <TagInput
+                id={id}
+                testId="agenda-who"
+                value={field.value ?? []}
                 onChange={field.onChange}
-                placeholder="Search by ID or name…"
-                items={projectSuggestions}
+                placeholder="Add person..."
+                suggestions={people}
               />
             )}
           />
-        </div>
-      )}
+        )}
+      </FormField>
 
-      <div>
-        <label className="block text-xs text-gray-400 mb-1">Topic *</label>
-        <textarea
-          {...register("topic", { required: true })}
-          rows={2}
-          className="input w-full"
-          placeholder="What needs to be discussed?"
-        />
-      </div>
+      <FormField label="Date">
+        {(id) => (
+          <input
+            id={id}
+            data-testid="agenda-date"
+            type="date"
+            {...register("date", { setValueAs: (v) => v || null })}
+            className="input w-full"
+          />
+        )}
+      </FormField>
 
-      <div>
-        <label className="block text-xs text-gray-400 mb-1">Who *</label>
-        <Controller
-          name="who"
-          control={control}
-          rules={{ validate: (v) => (v && v.length > 0) || "At least one person required" }}
-          render={({ field }) => (
-            <TagInput
-              value={field.value ?? []}
-              onChange={field.onChange}
-              placeholder="Add person..."
-              suggestions={people}
-            />
-          )}
-        />
-      </div>
+      <FormField label="Notes">
+        {(id) => (
+          <textarea
+            id={id}
+            data-testid="agenda-notes"
+            {...register("notes", { setValueAs: (v) => v || null })}
+            rows={3}
+            className="input w-full"
+            placeholder="Additional context or notes..."
+          />
+        )}
+      </FormField>
 
-      <div>
-        <label className="block text-xs text-gray-400 mb-1">Date</label>
-        <input
-          type="date"
-          {...register("date", { setValueAs: (v) => v || null })}
-          className="input w-full"
-        />
-      </div>
+      <FormField label="Linked Notes">
+        {(id) => (
+          <Controller
+            name="linked_note_ids"
+            control={control}
+            render={({ field }) => (
+              <TagInput
+                id={id}
+                testId="agenda-linked-note-ids"
+                value={field.value ?? []}
+                onChange={field.onChange}
+                placeholder="n001"
+                suggestionItems={noteSuggestions}
+              />
+            )}
+          />
+        )}
+      </FormField>
 
-      <div>
-        <label className="block text-xs text-gray-400 mb-1">Notes</label>
-        <textarea
-          {...register("notes", { setValueAs: (v) => v || null })}
-          rows={3}
-          className="input w-full"
-          placeholder="Additional context or notes..."
-        />
-      </div>
-
-      <div>
-        <label className="block text-xs text-gray-400 mb-1">Linked Notes</label>
-        <Controller
-          name="linked_note_ids"
-          control={control}
-          render={({ field }) => (
-            <TagInput
-              value={field.value ?? []}
-              onChange={field.onChange}
-              placeholder="n001"
-              suggestionItems={noteSuggestions}
-            />
-          )}
-        />
-      </div>
-
-      <div>
-        <label className="block text-xs text-gray-400 mb-1">Linked Agenda Items</label>
-        <Controller
-          name="linked_agenda_ids"
-          control={control}
-          render={({ field }) => (
-            <TagInput
-              value={field.value ?? []}
-              onChange={field.onChange}
-              placeholder="ag001"
-              suggestionItems={agendaSuggestions}
-            />
-          )}
-        />
-      </div>
+      <FormField label="Linked Agenda Items">
+        {(id) => (
+          <Controller
+            name="linked_agenda_ids"
+            control={control}
+            render={({ field }) => (
+              <TagInput
+                id={id}
+                testId="agenda-linked-agenda-ids"
+                value={field.value ?? []}
+                onChange={field.onChange}
+                placeholder="ag001"
+                suggestionItems={agendaSuggestions}
+              />
+            )}
+          />
+        )}
+      </FormField>
 
       <div className="flex gap-3 pt-2">
-        <button type="submit" disabled={isLoading} className="btn-primary flex-1">
+        <button type="submit" data-testid="agenda-submit" disabled={isLoading} className="btn-primary flex-1">
           {isLoading ? "Saving…" : "Save"}
         </button>
-        <button type="button" onClick={onCancel} className="btn-secondary flex-1">
+        <button type="button" data-testid="agenda-cancel" onClick={onCancel} className="btn-secondary flex-1">
           Cancel
         </button>
       </div>

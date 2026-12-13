@@ -1,0 +1,7 @@
+# Local development overlay:  docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+services:
+  backend:
+    environment:
+      ENVIRONMENT: development
+    ports:
+      - "127.0.0.1:8000:8000"

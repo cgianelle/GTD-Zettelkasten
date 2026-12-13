@@ -15,3 +15,6 @@ htmlcov/
 .gitignore
 .dockerignore
 Dockerfile
+tests/
+requirements-dev.lock
+build/

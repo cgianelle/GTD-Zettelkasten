@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { extractApiError } from "../api/errors";
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -21,8 +22,8 @@ export default function LoginPage() {
       } else {
         navigate("/", { replace: true });
       }
-    } catch (err: any) {
-      setError(err.response?.data?.detail ?? "Login failed");
+    } catch (err) {
+      setError(extractApiError(err, "Login failed"));
     } finally {
       setLoading(false);
     }
@@ -32,11 +33,11 @@ export default function LoginPage() {
     <div className="min-h-screen bg-gray-950 flex items-center justify-center p-4">
       <div className="w-full max-w-sm">
         <h1 className="text-2xl font-semibold text-gray-100 mb-8 text-center">GTD + Zettelkasten</h1>
-        <form onSubmit={handleSubmit} className="bg-gray-900 rounded-xl border border-gray-800 p-6 space-y-4">
+        <form onSubmit={handleSubmit} data-testid="login-form" className="bg-gray-900 rounded-xl border border-gray-800 p-6 space-y-4">
           <h2 className="text-lg font-medium text-gray-200">Sign in</h2>
 
           {error && (
-            <div className="text-sm text-red-400 bg-red-950 border border-red-800 rounded-lg px-3 py-2">
+            <div role="alert" data-testid="login-error" className="text-sm text-red-400 bg-red-950 border border-red-800 rounded-lg px-3 py-2">
               {error}
             </div>
           )}
@@ -47,6 +48,7 @@ export default function LoginPage() {
             </label>
             <input
               id="username"
+              data-testid="login-username"
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
@@ -62,6 +64,7 @@ export default function LoginPage() {
             </label>
             <input
               id="password"
+              data-testid="login-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -72,6 +75,7 @@ export default function LoginPage() {
 
           <button
             type="submit"
+            data-testid="login-submit"
             disabled={loading}
             className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-medium py-2 rounded-lg transition-colors"
           >

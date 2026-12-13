@@ -1,100 +1,56 @@
-from datetime import datetime, timezone
-from typing import Optional
+from fastapi import APIRouter, Depends
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.dependencies import get_current_active_user, get_db
+from app.dependencies import CurrentUser, DbSession, get_current_active_user
+from app.enums import InboxStatus
 from app.models.inbox import Inbox
-from app.models.user import User
 from app.schemas.inbox import InboxCreate, InboxResponse, InboxUpdate
-from app.services.id_generator import next_id
+from app.services.crud import apply_patch, get_owned_or_404, save
+from app.services.id_generator import Prefix, next_id
+from app.services.lifecycle import set_status
+from app.services.query_filters import owned_by, with_status
 
 router = APIRouter(prefix="/inbox", tags=["inbox"], dependencies=[Depends(get_current_active_user)])
 
+LABEL = "Inbox item"
+
 
 @router.get("", response_model=list[InboxResponse])
-async def list_inbox(
-    include_processed: bool = False,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    q = select(Inbox).where(Inbox.owner_id == current_user.id)
-    if not include_processed:
-        q = q.where(Inbox.status == "open")
+async def list_inbox(db: DbSession, current_user: CurrentUser, include_processed: bool = False):
+    q = owned_by(Inbox, current_user)
+    q = with_status(q, Inbox, None, None if include_processed else InboxStatus.open)
     q = q.order_by(Inbox.created_at.desc())
-    result = await db.execute(q)
-    return result.scalars().all()
+    return (await db.execute(q)).scalars().all()
 
 
 @router.post("", response_model=InboxResponse, status_code=201)
-async def create_inbox(
-    data: InboxCreate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    entity_id = await next_id("i", db)
-    item = Inbox(id=entity_id, owner_id=current_user.id, **data.model_dump())
+async def create_inbox(data: InboxCreate, db: DbSession, current_user: CurrentUser):
+    item = Inbox(id=await next_id(Prefix.INBOX, db), owner_id=current_user.id, **data.model_dump())
+    set_status(item, data.status)
     db.add(item)
-    await db.commit()
-    await db.refresh(item)
-    return item
+    return await save(db, item)
 
 
 @router.get("/{item_id}", response_model=InboxResponse)
-async def get_inbox(
-    item_id: str,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    item = await db.get(Inbox, item_id)
-    if not item or item.owner_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Inbox item not found")
-    return item
+async def get_inbox(item_id: str, db: DbSession, current_user: CurrentUser):
+    return await get_owned_or_404(db, Inbox, item_id, current_user, LABEL)
 
 
 @router.patch("/{item_id}", response_model=InboxResponse)
-async def update_inbox(
-    item_id: str,
-    data: InboxUpdate,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    item = await db.get(Inbox, item_id)
-    if not item or item.owner_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Inbox item not found")
-    for field, value in data.model_dump(exclude_none=True).items():
-        setattr(item, field, value)
-    await db.commit()
-    await db.refresh(item)
-    return item
+async def update_inbox(item_id: str, data: InboxUpdate, db: DbSession, current_user: CurrentUser):
+    item = await get_owned_or_404(db, Inbox, item_id, current_user, LABEL)
+    apply_patch(item, data)
+    return await save(db, item)
 
 
 @router.post("/{item_id}/process", response_model=InboxResponse)
-async def process_inbox(
-    item_id: str,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    item = await db.get(Inbox, item_id)
-    if not item or item.owner_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Inbox item not found")
-    item.status = "processed"
-    item.processed_at = datetime.now(timezone.utc)
-    await db.commit()
-    await db.refresh(item)
-    return item
+async def process_inbox(item_id: str, db: DbSession, current_user: CurrentUser):
+    item = await get_owned_or_404(db, Inbox, item_id, current_user, LABEL)
+    set_status(item, InboxStatus.processed)
+    return await save(db, item)
 
 
 @router.delete("/{item_id}", status_code=204)
-async def remove_inbox(
-    item_id: str,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    item = await db.get(Inbox, item_id)
-    if not item or item.owner_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Inbox item not found")
-    item.status = "removed"
+async def remove_inbox(item_id: str, db: DbSession, current_user: CurrentUser):
+    item = await get_owned_or_404(db, Inbox, item_id, current_user, LABEL)
+    set_status(item, InboxStatus.removed)
     await db.commit()

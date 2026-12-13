@@ -72,7 +72,7 @@ export default function InboxPage() {
           <h1 className="text-xl font-bold text-gray-100">Inbox</h1>
           <p className="text-xs text-gray-500 mt-0.5">Dump everything here. Don't sort, don't judge. Just capture.</p>
         </div>
-        <button onClick={() => setShowCreate(true)} className="btn-primary">+ Capture</button>
+        <button onClick={() => setShowCreate(true)} data-testid="capture-inbox" className="btn-primary">+ Capture</button>
       </div>
 
       {/* Quick capture bar */}
@@ -101,7 +101,7 @@ export default function InboxPage() {
             const ageDays = Math.floor(ageMs / (1000 * 60 * 60 * 24));
             const isStale = ageDays >= 7;
             return (
-            <div key={item.id} className={`card flex items-start gap-3 ${isStale ? "border-amber-600/60" : ""}`}>
+            <div key={item.id} data-testid="inbox-row" data-id={item.id} className={`card flex items-start gap-3 ${isStale ? "border-amber-600/60" : ""}`}>
               <IDChip id={item.id} />
               <div className="flex-1 min-w-0">
                 <p className="text-sm text-gray-200">{item.content}</p>
@@ -113,7 +113,7 @@ export default function InboxPage() {
                 </p>
               </div>
               <div className="flex gap-2 flex-shrink-0">
-                <button onClick={() => { setProcessing(item); setShowEntityForm(false); }} className="btn-primary text-xs">Process</button>
+                <button onClick={() => { setProcessing(item); setShowEntityForm(false); }} data-testid="process-inbox" className="btn-primary text-xs">Process</button>
                 <button onClick={() => remove.mutate(item.id)} className="btn-ghost text-xs text-red-400">Remove</button>
               </div>
             </div>

@@ -1,6 +1,7 @@
 from datetime import date, datetime
 
-from sqlalchemy import ARRAY, Date, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Date, DateTime, ForeignKey, func, Index, Integer, String, Text
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -8,6 +9,11 @@ from app.database import Base
 
 class Note(Base):
     __tablename__ = "notes"
+    __table_args__ = (
+        Index("idx_notes_owner_id", "owner_id"),
+        Index("idx_notes_refs", "reference_ids", postgresql_using="gin"),
+        Index("idx_notes_tags", "tags", postgresql_using="gin"),
+    )
 
     id: Mapped[str] = mapped_column(String(16), primary_key=True)
     reference_ids: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, default=list)

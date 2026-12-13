@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useWaitingFor, useCreateWaitingFor, useResolveWaitingFor, useRemoveWaitingFor, useUpdateWaitingFor } from "../hooks/useWaitingFor";
 import Modal from "../components/ui/Modal";
+import TagFilterBar, { TagChip } from "../components/ui/TagFilterBar";
+import { useTagFilter } from "../hooks/useTagFilter";
 import IDChip from "../components/ui/IDChip";
 import WaitingForForm from "../components/forms/WaitingForForm";
 import type { WaitingFor } from "../types";
@@ -8,7 +10,6 @@ import type { WaitingFor } from "../types";
 export default function WaitingForPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<WaitingFor | null>(null);
-  const [activeTag, setActiveTag] = useState<string | null>(null);
 
   const { data: items = [], isLoading } = useWaitingFor({});
   const create = useCreateWaitingFor();
@@ -16,40 +17,23 @@ export default function WaitingForPage() {
   const remove = useRemoveWaitingFor();
   const update = useUpdateWaitingFor();
 
-  const allTags = [...new Set(items.flatMap((w) => w.tags))].sort();
-  const visible = activeTag ? items.filter((w) => w.tags.includes(activeTag)) : items;
+  const { allTags, visible, activeTag, setActiveTag, toggleTag } = useTagFilter(items);
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-gray-100">Waiting For</h1>
-        <button onClick={() => setShowCreate(true)} className="btn-primary">+ New</button>
+        <button onClick={() => setShowCreate(true)} data-testid="new-waiting-for" className="btn-primary">+ New</button>
       </div>
 
-      {allTags.length > 0 && (
-        <div className="flex gap-1.5 flex-wrap">
-          {allTags.map((tag) => (
-            <button
-              key={tag}
-              onClick={() => setActiveTag(activeTag === tag ? null : tag)}
-              className={`text-xs px-2 py-0.5 rounded-full border transition-colors ${
-                activeTag === tag
-                  ? "bg-violet-700 border-violet-500 text-white"
-                  : "border-gray-700 text-gray-400 hover:border-violet-500 hover:text-violet-300"
-              }`}
-            >
-              #{tag}
-            </button>
-          ))}
-        </div>
-      )}
+      <TagFilterBar tags={allTags} activeTag={activeTag} onChange={setActiveTag} />
 
       {isLoading ? (
         <p className="text-gray-500">Loading...</p>
       ) : (
         <div className="space-y-2">
           {visible.map((w) => (
-            <div key={w.id} className="card flex items-start gap-3">
+            <div key={w.id} data-testid="waiting-for-row" data-id={w.id} className="card flex items-start gap-3">
               <IDChip id={w.id} />
               <div className="flex-1 min-w-0">
                 <p className="text-sm text-gray-200">{w.description}</p>
@@ -62,17 +46,7 @@ export default function WaitingForPage() {
                 {w.tags.length > 0 && (
                   <div className="flex gap-1 mt-1 flex-wrap">
                     {w.tags.map((tag) => (
-                      <button
-                        key={tag}
-                        onClick={() => setActiveTag(activeTag === tag ? null : tag)}
-                        className={`text-xs px-1.5 py-0.5 rounded-full border transition-colors ${
-                          activeTag === tag
-                            ? "bg-violet-700 border-violet-500 text-white"
-                            : "border-gray-700 text-violet-400 hover:border-violet-500"
-                        }`}
-                      >
-                        #{tag}
-                      </button>
+                      <TagChip key={tag} tag={tag} active={activeTag === tag} onToggle={() => toggleTag(tag)} />
                     ))}
                   </div>
                 )}
@@ -100,7 +74,7 @@ export default function WaitingForPage() {
           ))}
           {visible.length === 0 && (
             <p className="text-gray-600 italic">
-              {activeTag ? `No items tagged #${activeTag}.` : "Nothing waiting."}
+              {activeTag ? `No items tagged "${activeTag}".` : "Nothing waiting."}
             </p>
           )}
         </div>
