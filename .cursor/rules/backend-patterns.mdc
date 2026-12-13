@@ -1,0 +1,20 @@
+---
+description: FastAPI/SQLAlchemy patterns and anti-patterns for the backend
+globs: backend/app/**/*.py
+alwaysApply: false
+---
+
+# Backend patterns
+
+## Do
+- Load rows with `get_owned_or_404(db, Model, id, current_user, "Label")`; list with `owned_by(Model, current_user)`.
+- Take `db: DbSession` and `current_user: CurrentUser` (from `app.dependencies`).
+- Apply PATCH with `apply_patch(entity, patch)` (`exclude_unset`), then `await save(db, entity)`.
+- Use enums from `app/enums.py` for `status` / `item_type`; change status via `lifecycle.set_status`.
+- Get new IDs from `id_generator.next_id(...)`. Put multi-step logic in `services/`, keep handlers short.
+
+## Don't
+- Don't compare `owner_id` by hand or add a router without the isolation test.
+- Don't use `exclude_none` for PATCH, run parallel queries on one `AsyncSession` (`asyncio.gather`), or catch bare `Exception`.
+- Don't return exception text from `/health` or other public endpoints.
+- Don't seed credentials at runtime; use `app.bootstrap`.

@@ -1,0 +1,16 @@
+---
+description: Core standards for this GTD + Zettelkasten project
+alwaysApply: true
+---
+
+# Core standards
+
+Read `AGENTS.md` first; it holds layout, commands and invariants.
+
+- Keep changes behavior-preserving unless fixing a named bug. One concern per change.
+- Write the test first for behavior you change. Backend tests run on real Postgres, never SQLite.
+- Never read, print or commit `.env` or any secret. No secrets in tests, compose or docs.
+- Schema change = new Alembic migration + model index declarations. Never edit an applied migration.
+- Every new entity or endpoint needs a two-user tenant-isolation test.
+- Update `ARCHITECTURE.md` in the same change when you alter routes, schema or an AD-n decision.
+- Do not add comments that restate the code; explain why only.

@@ -1,0 +1,20 @@
+---
+description: React/TypeScript patterns for the frontend
+globs: frontend/src/**/*.{ts,tsx}
+alwaysApply: false
+---
+
+# Frontend patterns
+
+## Do
+- Fetch through `src/api/*` modules and `src/hooks/*` (TanStack Query); invalidate the entity's query key on mutation.
+- Show API errors with `extractApiError(err, "fallback")`.
+- Build forms with `FormField` (label bound by `htmlFor`/`id`); modals via `ui/Modal` (dialog role, focus trap, close button).
+- Add `data-testid` (and `data-id` for entity rows) on list rows and key controls; E2E depends on them.
+- Keep pages small: extract tabs/sections to `components/<area>/`. Reuse `TagFilterBar`, `ListCard`, `ConfirmModal`.
+- Test components with Testing Library + MSW (`src/test/`); query by role/label.
+
+## Don't
+- Don't use `any` or `catch (err: any)`; don't hard-redirect on a failed login 401.
+- Don't make clickable `<div>`s; use a link or button.
+- Don't duplicate tag-filter or confirm-delete logic inline.
